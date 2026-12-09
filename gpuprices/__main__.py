@@ -1,6 +1,7 @@
 """Fetcher CLI.
 
-  python -m gpuprices run     # background loop: each source on its own schedule
+  python -m gpuprices app     # the terminal: opens the UI and runs the fetcher in the background
+  python -m gpuprices run     # fetcher only (no UI): each source on its own schedule
   python -m gpuprices once    # one pass over sources that are due
   python -m gpuprices check   # fetch every source once now (first-run check), print counts
   python -m gpuprices show    # print the cached table: LIVE and LISTED side by side
@@ -76,14 +77,40 @@ def cmd_once(store, force=False):
         print(f"{src.name:12} {run_source(store, src, force=force)}")
 
 
-def cmd_run(store):
-    print(f"Fetcher running. Cache: {DB_PATH}. Ctrl+C to stop.")
-    while True:
+def acquire_fetcher_lock():
+    """Only one fetcher may run on this machine (app or `run`). Returns the held lock file, or None."""
+    import fcntl
+    path = Path(DB_PATH).parent / "fetcher.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    f = open(path, "w")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
+
+
+def fetch_loop(store, stop=None):
+    """Each source on its own schedule; checks every 30 s which ones are due."""
+    while not (stop and stop.is_set()):
         for src in all_sources():
             msg = run_source(store, src)
             if msg != "not due":
                 print(time.strftime("%H:%M:%S"), f"{src.name:12} {msg}", flush=True)
-        time.sleep(30)
+        if stop:
+            stop.wait(30)
+        else:
+            time.sleep(30)
+
+
+def cmd_run(store):
+    lock = acquire_fetcher_lock()
+    if not lock:
+        print("Another fetcher is already running (the app, or another `run`). Not starting a second one.")
+        return
+    print(f"Fetcher running. Cache: {DB_PATH}. Ctrl+C to stop.")
+    fetch_loop(store)
 
 
 def cmd_show(store):
@@ -97,9 +124,10 @@ def cmd_show(store):
             if r["gpu"] != last:
                 print(f"\n{r['gpu']}")
                 last = r["gpu"]
+            size = f"{r['gpus_per_unit']}x" if r["gpus_per_unit"] else "-"
             extra = f"  low {r['low']:.2f}  n={r['n_offers']}" if r["n_offers"] else ""
             who = r["source"] + (f"/{r['provider']}" if r["provider"] else "")
-            print(f"  {r['usd_per_gpu_hr']:8.2f}  {r['tier']:10} {who:28}{extra}  @{r['fetched_at'][5:16]}")
+            print(f"  {r['usd_per_gpu_hr']:8.2f}  {size:>4} {r['tier']:10} {who:28}{extra}  @{r['fetched_at'][5:16]}")
 
 
 def cmd_status(store):
@@ -114,6 +142,9 @@ def main(argv=None):
     load_env_file()
     argv = argv or sys.argv[1:]
     cmd = argv[0] if argv else "show"
+    if cmd == "app":
+        from .app import main as app_main
+        return app_main()
     store = Store(DB_PATH)
     if cmd == "run":
         cmd_run(store)

@@ -8,7 +8,7 @@ import urllib.parse
 import urllib.request
 
 from .. import http
-from ..models import LISTED, ON_DEMAND, SPOT, Quote
+from ..models import LISTED, ON_DEMAND, RESERVED_1Y, RESERVED_3Y, SPOT, Quote
 from . import DAY, FetchResult, Source
 
 # --- Azure Retail Prices API (no auth) --------------------------------------
@@ -21,12 +21,14 @@ AZURE_SKUS = {  # armSkuName -> (gpu, gpus per VM)
     "Standard_ND96isr_MI300X_v5": ("MI300X", 8),
     "Standard_ND128isr_NDR_GB200_v6": ("GB200", 4),
     "Standard_NC40ads_H100_v5": ("H100 NVL", 1),
+    "Standard_NC80adis_H100_v5": ("H100 NVL", 2),
+    "Standard_ND128isr_GB300_v6": ("GB300", 4),
 }
 
 
 def fetch_azure(state) -> FetchResult:
     skus = " or ".join(f"armSkuName eq '{s}'" for s in AZURE_SKUS)
-    flt = (f"serviceName eq 'Virtual Machines' and priceType eq 'Consumption' "
+    flt = (f"serviceName eq 'Virtual Machines' and (priceType eq 'Consumption' or priceType eq 'Reservation') "
            f"and armRegionName eq '{AZURE_REGION}' and ({skus})")
     url = "https://prices.azure.com/api/retail/prices?$filter=" + urllib.parse.quote(flt)
     quotes = []
@@ -37,10 +39,21 @@ def fetch_azure(state) -> FetchResult:
             if "Windows" in it.get("productName", "") or "Low Priority" in it.get("skuName", ""):
                 continue
             gpu, n = AZURE_SKUS.get(it.get("armSkuName"), (None, 0))
-            if not gpu or it.get("unitOfMeasure") != "1 Hour":
+            if not gpu:
                 continue
-            tier = SPOT if "Spot" in it.get("skuName", "") else ON_DEMAND
-            quotes.append(Quote("azure", LISTED, gpu, tier, round(it["retailPrice"] / n, 4),
+            price = it["retailPrice"]
+            if it.get("type") == "Reservation":
+                # Reservation prices are the total for the whole term.
+                term = it.get("reservationTerm", "")
+                tier, hours = {"1 Year": (RESERVED_1Y, 8760), "3 Years": (RESERVED_3Y, 26280)}.get(term, (None, 0))
+                if not tier:
+                    continue
+                price = price / hours
+            elif it.get("unitOfMeasure") == "1 Hour":
+                tier = SPOT if "Spot" in it.get("skuName", "") else ON_DEMAND
+            else:
+                continue
+            quotes.append(Quote("azure", LISTED, gpu, tier, round(price / n, 4),
                                 gpus_per_unit=n, region=AZURE_REGION, raw_name=it["armSkuName"]))
         url = data.get("NextPageLink")
         pages += 1
@@ -56,7 +69,16 @@ AWS_TYPES = {
     "p6-b200.48xlarge": ("B200", 8),
     "p4de.24xlarge": ("A100 80GB", 8),
     "p4d.24xlarge": ("A100 40GB", 8),
+    "p6-b300.48xlarge": ("B300", 8),
+    "p5.4xlarge": ("H100 SXM", 1),
     "g6e.xlarge": ("L40S", 1),
+    "g6e.48xlarge": ("L40S", 8),
+    "trn2.48xlarge": ("Trainium2", 16),
+    "trn1.32xlarge": ("Trainium", 16),
+    "trn1.2xlarge": ("Trainium", 1),
+    "inf2.48xlarge": ("Inferentia2", 12),
+    "inf2.xlarge": ("Inferentia2", 1),
+    "dl1.24xlarge": ("Gaudi", 8),
 }
 AWS_BASE = "https://pricing.us-east-1.amazonaws.com"
 
@@ -80,14 +102,23 @@ def fetch_aws(state) -> FetchResult:
             it = row.get("Instance Type")
             if it not in AWS_TYPES:
                 continue
-            if (row.get("TermType") != "OnDemand" or row.get("Operating System") != "Linux"
+            if (row.get("Operating System") != "Linux"
                     or row.get("Tenancy") != "Shared" or row.get("Pre Installed S/W") != "NA"
-                    or row.get("CapacityStatus") != "Used"):
+                    or row.get("CapacityStatus") != "Used" or row.get("Unit") != "Hrs"):
+                continue
+            if row.get("TermType") == "OnDemand":
+                tier = ON_DEMAND
+            elif (row.get("TermType") == "Reserved" and row.get("PurchaseOption") == "No Upfront"
+                  and row.get("OfferingClass") == "standard"):
+                tier = {"1yr": RESERVED_1Y, "3yr": RESERVED_3Y}.get(row.get("LeaseContractLength"))
+                if not tier:
+                    continue
+            else:
                 continue
             gpu, n = AWS_TYPES[it]
             price = float(row["PricePerUnit"] or 0)
             if price > 0:
-                quotes.append(Quote("aws", LISTED, gpu, ON_DEMAND, round(price / n, 4),
+                quotes.append(Quote("aws", LISTED, gpu, tier, round(price / n, 4),
                                     gpus_per_unit=n, region=AWS_REGION, raw_name=it))
     return FetchResult(quotes, etag=version_url)
 
@@ -121,7 +152,7 @@ def fetch_gcp(state) -> FetchResult:
             tier = SPOT if ("Spot" in desc or "Preemptible" in desc) else ON_DEMAND
             if price > 0:
                 # GPU-only price; the VM (vCPU/RAM) is billed separately on GCP.
-                quotes.append(Quote("gcp", LISTED, gpu, tier, round(price, 4),
+                quotes.append(Quote("gcp", LISTED, gpu, tier, round(price, 4), gpus_per_unit=0,
                                     region=GCP_REGION, raw_name=desc + " (GPU only)"))
         token = data.get("nextPageToken")
         if not token:
@@ -160,8 +191,9 @@ def parse_oracle(data: dict) -> list[Quote]:
                 continue
             for p in loc.get("prices", []):
                 if p.get("model") == "PAY_AS_YOU_GO" and p.get("value"):
+                    size = 4 if gpu in ("GB200", "GB300", "L40S") else 8   # bare-metal shape
                     quotes.append(Quote("oracle", LISTED, gpu, ON_DEMAND, round(float(p["value"]), 4),
-                                        raw_name=f"{it['partNumber']} {it.get('displayName', '')}"))
+                                        gpus_per_unit=size, raw_name=f"{it['partNumber']} {it.get('displayName', '')}"))
     return quotes
 
 

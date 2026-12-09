@@ -24,7 +24,7 @@ Errors back off 1, 2, 4, 8 ... minutes (max 1 hour), honoring `Retry-After`. Aft
 
 ## Setup (Mac or Windows)
 
-1. Install Python 3.10 or newer from python.org.
+1. Mac: run `xcode-select --install` in Terminal (gives git + Python 3.9). Windows: install Python 3.9+ from python.org.
 2. Download this repo (green **Code** button > Download ZIP, or `git clone`).
 3. Copy `.env.example` to `.env` and paste in your keys. Sources without a key are skipped.
 4. In a terminal, from the repo folder:

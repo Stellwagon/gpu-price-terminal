@@ -14,7 +14,7 @@ import re
 from typing import Callable
 
 from .. import http
-from ..models import COMMUNITY, LISTED, ON_DEMAND, SPOT, Quote, normalize_gpu
+from ..models import COMMUNITY, LISTED, ON_DEMAND, RESERVED_1Y, RESERVED_3Y, SPOT, Quote, normalize_gpu
 from . import DAY, FetchResult, Source, html_to_text, prices_after
 
 
@@ -135,10 +135,15 @@ def parse_gcp_tpu(html: str) -> list[Quote]:
     text = text[m.end():] if m else text
     quotes = []
     for label, gpu in TPU_LABELS.items():
-        r = re.search(re.escape(label) + r" \| ([a-z]+-[a-z]+\d+) \| [^|]+ \| \$([\d.]+)", text)
-        if r and 0 < float(r.group(2)) < 100:   # sanity: hourly, not the monthly table
-            quotes.append(Quote("gcp-tpu", LISTED, gpu, ON_DEMAND, float(r.group(2)), gpus_per_unit=0,
-                                region=r.group(1), raw_name=label + " (per chip-hour)"))
+        # Columns: on-demand | DWS flex-start | DWS calendar | 1-year commit | 3-year commit
+        r = re.search(re.escape(label) + r" \| ([a-z]+-[a-z]+\d+) \| [^|]+ \| \$([\d.]+)"
+                      r"(?: \| ([^|]+) \| ([^|]+) \| \$([\d.]+) \| \$([\d.]+))?", text)
+        if not (r and 0 < float(r.group(2)) < 100):   # sanity: hourly, not the monthly table
+            continue
+        for tier, val in ((ON_DEMAND, r.group(2)), (RESERVED_1Y, r.group(5)), (RESERVED_3Y, r.group(6))):
+            if val and 0 < float(val) < 100:
+                quotes.append(Quote("gcp-tpu", LISTED, gpu, tier, float(val), gpus_per_unit=0,
+                                    region=r.group(1), raw_name=label + " (per chip-hour)"))
     return quotes
 
 

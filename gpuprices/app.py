@@ -8,12 +8,14 @@ it asks this server, which reads the SQLite cache.
 """
 from __future__ import annotations
 
+import bisect
 import json
 import os
+import statistics
 import threading
 import time
 import webbrowser
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -57,6 +59,12 @@ def row_key(r) -> str:
     return f"{r['section']}|{r['gpu']}|{r['source']}|{r['provider'] or ''}|{r['tier']}|{r['gpus_per_unit'] or 0}"
 
 
+def parse_key(k: str) -> dict:
+    section, gpu, source, provider, tier, n = k.split("|")
+    return {"section": section, "gpu": gpu, "source": source, "provider": provider or None,
+            "tier": tier, "gpus_per_unit": int(n)}
+
+
 def bucketed(rows, start: float, step: float, end: float) -> dict[str, list]:
     """Last price in each time bucket per row key, carried forward across gaps."""
     n = int((end - start) // step) + 1
@@ -72,6 +80,91 @@ def bucketed(rows, start: float, step: float, end: float) -> dict[str, list]:
             series.append(cur)
         out[k] = series
     return out
+
+
+# --- chip index: one price per company, then the median across companies ------
+# (the same idea as the SemiAnalysis and Silicon Data GPU rental indices, on free data)
+def chip_stats(items) -> dict:
+    """items: (key_dict, price, offers). Returns {(section, gpu): stats}."""
+    g: dict = {}
+    for k, price, offers in items:
+        if price is None:
+            continue
+        s = g.setdefault((k["section"], k["gpu"]), {"od": {}, "spot": {}, "1y": {}, "3y": {}, "avail": 0, "all": []})
+        co = company(k["source"], k["provider"])[0]
+        bucket = {"on_demand": "od", "spot": "spot", "1y": "1y", "3y": "3y"}.get(k["tier"])
+        if bucket:
+            s[bucket].setdefault(co, []).append(price)
+        if k["tier"] == "on_demand":
+            s["all"].append(price)
+        s["avail"] += offers or 0
+    out = {}
+    for key, s in g.items():
+        def mid(d):
+            return round(statistics.median(statistics.median(v) for v in d.values()), 4) if d else None
+        out[key] = {"mid": mid(s["od"]), "lo": min(s["all"]) if s["all"] else None,
+                    "hi": max(s["all"]) if s["all"] else None, "nprov": len(s["od"]),
+                    "spot": mid(s["spot"]), "r1y": mid(s["1y"]), "r3y": mid(s["3y"]), "avail": s["avail"]}
+    return out
+
+
+def closes_for(rows) -> dict:
+    prices = {row_key(r): r["usd_per_gpu_hr"] for r in rows}
+    stats = chip_stats((parse_key(k), v, 0) for k, v in prices.items())
+    for (section, gpu), st in stats.items():
+        for f in ("mid", "lo", "hi", "spot", "r1y", "r3y"):
+            prices[f"IDX|{section}|{gpu}|{f}"] = st[f]
+    return prices
+
+
+def local_day(ts: float) -> date:
+    return datetime.fromtimestamp(ts).date()
+
+
+def day_end_iso(d: date) -> str:
+    nxt = d + timedelta(days=1)
+    t = datetime(nxt.year, nxt.month, nxt.day).timestamp()   # local midnight
+    return datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="seconds")
+
+
+def update_closes(st: Store) -> None:
+    """Write a closing price for every finished day that doesn't have one yet."""
+    first = st.first_time()
+    if not first:
+        return
+    d, today = local_day(_ts(first)), local_day(time.time())
+    done = st.closed_days()
+    while d < today:
+        if d.isoformat() not in done:
+            rows = st.latest(before=day_end_iso(d))
+            if rows:
+                st.save_closes(d.isoformat(), closes_for(rows))
+        d += timedelta(days=1)
+
+
+class Closes:
+    def __init__(self, rows):
+        self.by: dict[str, tuple[list, list]] = {}
+        for r in rows:
+            days, vals = self.by.setdefault(r["key"], ([], []))
+            days.append(r["day"])
+            vals.append(r["price"])
+
+    def at(self, key: str, d: date):
+        """Close on or before day d (prices carry forward)."""
+        days, vals = self.by.get(key, ([], []))
+        i = bisect.bisect_right(days, d.isoformat())
+        return vals[i - 1] if i else None
+
+    def changes(self, key: str, last) -> dict:
+        today = local_day(time.time())
+        ref = {"d1": today - timedelta(days=1), "w1": today - timedelta(days=7),
+               "m1": today - timedelta(days=30), "ytd": date(today.year - 1, 12, 31)}
+        out = {}
+        for f, d in ref.items():
+            v = self.at(key, d)
+            out[f] = round((last / v - 1) * 100, 2) if (v and last is not None) else None
+        return out
 
 
 class Data:
@@ -94,30 +187,32 @@ class Data:
         ver = (st.version(), int(time.time() // 60))
         with self.lock:
             if ver != self.cache_ver:
+                update_closes(st)
                 self.cache = json.dumps(self._build(st)).encode()
                 self.cache_ver = ver
             return self.cache
 
     def _build(self, st: Store) -> dict:
-        now = time.time()
-        start = (now // HOUR) * HOUR - 7 * 24 * HOUR
-        since = datetime.fromtimestamp(start, timezone.utc).isoformat(timespec="seconds")
-        spark = bucketed(st.history(since), start, HOUR, now)
-        rows = []
-        for r in st.latest():
+        cl = Closes(st.closes())
+        latest = st.latest()
+        quotes = []
+        for r in latest:
             k = row_key(r)
-            s = spark.get(k) or []
-            prev = s[-25] if len(s) >= 25 else None
-            d24 = (r["usd_per_gpu_hr"] / prev - 1) * 100 if prev else None
             name, tick = company(r["source"], r["provider"])
-            rows.append({
+            quotes.append({
                 "key": k, "section": r["section"], "gpu": r["gpu"], "source": r["source"],
                 "company": name, "ticker": tick, "tier": r["tier"], "n": r["gpus_per_unit"] or 0,
-                "price": r["usd_per_gpu_hr"], "low": r["low"], "offers": r["n_offers"],
+                "price": r["usd_per_gpu_hr"], "low": r["low"], "avail": r["n_offers"],
                 "region": r["region"], "raw": r["raw_name"], "at": r["fetched_at"],
-                "d24": None if d24 is None else round(d24, 2),
-                "spark": [None if v is None else round(v, 4) for v in s[-7 * 24:]],
+                **cl.changes(k, r["usd_per_gpu_hr"]),
             })
+        stats = chip_stats((parse_key(q["key"]), q["price"], q["avail"]) for q in quotes)
+        index = []
+        for (section, gpu), s in stats.items():
+            if all(s[f] is None for f in ("mid", "spot", "r1y", "r3y")):
+                continue
+            index.append({"section": section, "gpu": gpu, **s,
+                          **cl.changes(f"IDX|{section}|{gpu}|mid", s["mid"])})
         states = {s["source"]: s for s in st.all_states()}
         sources = []
         for src in all_sources():
@@ -128,30 +223,57 @@ class Data:
                 "last_ok": s["last_ok"] if s else None, "stale": bool(s and s["stale"]),
                 "fails": s["fail_count"] if s else 0, "error": s["last_error"] if s else None,
             })
-        return {"now": now, "rows": rows, "sources": sources,
+        return {"now": time.time(), "quotes": quotes, "index": index, "sources": sources,
                 "chips": [{"name": c, "vendor": v, "gen": g} for c, v, g in CHIPS],
                 "unpriced": [{"name": c, "vendor": v, "why": w} for c, v, w in UNPRICED]}
 
-    def history(self, gpu: str, section: str, days: int) -> dict:
+    def history(self, gpu: str, section: str, days: int, key: str | None) -> dict:
+        """key=None: the chip index (median with low-high band). Otherwise one row,
+        drawn against the chip's other rows in grey."""
         now = time.time()
-        if days <= 2:
-            step = 600
-        elif days <= 31:
-            step = HOUR
-        else:
-            step = 6 * HOUR
-        start = now - days * 86400
-        since = datetime.fromtimestamp(start, timezone.utc).isoformat(timespec="seconds")
-        rows = [r for r in self.store().history(since, gpu=gpu) if r["section"] == section]
-        meta = {row_key(r): r for r in rows}
-        series = []
-        for k, vals in bucketed(rows, start, step, now).items():
-            r = meta[k]
-            name, _ = company(r["source"], r["provider"])
-            pts = [[int((start + i * step) * 1000), v] for i, v in enumerate(vals) if v is not None]
-            series.append({"key": k, "company": name, "tier": r["tier"],
-                           "n": r["gpus_per_unit"] or 0, "points": pts})
-        return {"gpu": gpu, "section": section, "days": days, "series": series}
+        st = self.store()
+        if days > 7:   # daily closes, plus today's live value
+            with self.lock:
+                update_closes(st)
+            cutoff = local_day(now - days * 86400).isoformat()
+            prefix = f"IDX|{section}|{gpu}|" if key is None else f"{section}|{gpu}|"
+            rows = [r for r in st.closes(prefix) if r["day"] >= cutoff]
+            cur = closes_for(st.latest())
+            series: dict[str, list] = {}
+            for r in rows:
+                t = datetime.fromisoformat(r["day"] + "T23:59:00").timestamp()
+                series.setdefault(r["key"], []).append([int(t * 1000), r["price"]])
+            for k, v in cur.items():
+                if k.startswith(prefix) and v is not None:
+                    series.setdefault(k, []).append([int(now * 1000), v])
+        else:          # every snapshot, bucketed
+            step = 600 if days <= 2 else HOUR
+            start = now - days * 86400
+            since = datetime.fromtimestamp(start, timezone.utc).isoformat(timespec="seconds")
+            rows = [r for r in st.history(since, gpu=gpu) if r["section"] == section]
+            b = bucketed(rows, start, step, now)
+            series = {}
+            if key is None:
+                n = len(next(iter(b.values()))) if b else 0
+                for i in range(n):
+                    stt = chip_stats((parse_key(k), v[i], 0) for k, v in b.items()).get((section, gpu))
+                    if stt:
+                        t = int((start + i * step) * 1000)
+                        for f in ("mid", "lo", "hi"):
+                            if stt[f] is not None:
+                                series.setdefault(f"IDX|{section}|{gpu}|{f}", []).append([t, stt[f]])
+            else:
+                for k, vals in b.items():
+                    series[k] = [[int((start + i * step) * 1000), v] for i, v in enumerate(vals) if v is not None]
+        out = []
+        for k, pts in series.items():
+            if k.startswith("IDX|"):
+                out.append({"key": k, "label": k.split("|")[3], "points": pts})
+            else:
+                p = parse_key(k)
+                out.append({"key": k, "label": company(p["source"], p["provider"])[0],
+                            "tier": p["tier"], "n": p["gpus_per_unit"], "points": pts})
+        return {"gpu": gpu, "section": section, "days": days, "key": key, "series": out}
 
 
 DATA = Data()
@@ -175,7 +297,8 @@ class Handler(BaseHTTPRequestHandler):
             elif u.path == "/api/history":
                 q = parse_qs(u.query)
                 days = max(1, min(3650, int(q.get("days", ["7"])[0])))
-                body = DATA.history(q["gpu"][0], q.get("section", ["live"])[0], days)
+                body = DATA.history(q["gpu"][0], q.get("section", ["live"])[0], days,
+                                    q.get("key", [None])[0] or None)
                 self._send(json.dumps(body).encode(), "application/json")
             else:
                 self.send_error(404)
@@ -202,6 +325,15 @@ def main():
         print("Background fetcher started (live every 10-15 min, listed daily).")
     elif not os.environ.get("GPUPRICES_NO_FETCH"):
         print("A fetcher is already running elsewhere; the UI will read its cache.")
+    if os.environ.get("GPUPRICES_WATCH_PARENT"):
+        # Started by the Mac app: stop when the app is gone, even if it crashed.
+        parent = os.getppid()
+
+        def watch():
+            while os.getppid() == parent:
+                time.sleep(2)
+            os._exit(0)
+        threading.Thread(target=watch, daemon=True).start()
     print(f"GPU Price Terminal: {url}  (leave this window open; Ctrl+C to quit)")
     if not os.environ.get("GPUPRICES_NO_BROWSER"):
         threading.Timer(0.5, webbrowser.open, args=(url,)).start()

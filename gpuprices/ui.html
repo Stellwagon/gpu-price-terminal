@@ -6,244 +6,448 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 :root{
-  --bg:#000;--panel:#0a0a0a;--line:#1e1e1e;--line2:#2a2a2a;
-  --amber:#ffa028;--amber-dim:#8a5a1a;--txt:#e6e6e6;--dim:#8c8c8c;--faint:#555;
-  --up:#3ccf6e;--down:#ff5a4f;--blue:#5fb4ff;--hdr:#141414;
+  --bg:#000;--panel:#050505;--line:#1b1b1b;--line2:#2c2c2c;
+  --amber:#ffa028;--amber-dim:#7a4c12;--txt:#e8e8e8;--dim:#8a8a8a;--faint:#4e4e4e;
+  --up:#2fd16a;--down:#ff4a3d;--blue:#5fb4ff;--bar:#b9b9b9;--bartxt:#1a1a1a;
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);
-  font:12px/1.35 "SF Mono",Menlo,Monaco,Consolas,monospace;font-variant-numeric:tabular-nums}
-body{display:flex;flex-direction:column;overflow:hidden}
-button{font:inherit;color:var(--dim);background:#111;border:1px solid var(--line2);padding:1px 7px;cursor:pointer;border-radius:2px}
-button:hover{color:var(--txt)}
+  font:11.5px/1.3 "SF Mono",Menlo,Monaco,Consolas,monospace;font-variant-numeric:tabular-nums;
+  -webkit-user-select:none;user-select:none;overflow:hidden}
+body{display:flex;flex-direction:column}
+button,select{font:inherit;color:var(--dim);background:#111;border:1px solid var(--line2);padding:0 6px;height:18px;cursor:pointer;border-radius:2px}
+button:hover,select:hover{color:var(--txt)}
 button.on{background:var(--amber);color:#000;border-color:var(--amber)}
-input{font:inherit;background:#111;color:var(--txt);border:1px solid var(--line2);padding:1px 6px;width:150px;border-radius:2px}
-#top{display:flex;align-items:center;gap:14px;padding:4px 10px;background:var(--amber);color:#000;font-weight:700}
-#top .t{letter-spacing:.5px}
+input{font:inherit;background:#111;color:var(--txt);border:1px solid var(--line2);padding:0 6px;height:18px;width:140px;border-radius:2px;-webkit-user-select:text;user-select:text}
+#top{display:flex;align-items:center;gap:12px;padding:3px 8px;background:var(--amber);color:#000;font-weight:700;flex:none}
 #top .sp{flex:1}
-#status{display:flex;flex-wrap:wrap;gap:4px 10px;padding:3px 10px;border-bottom:1px solid var(--line);color:var(--dim);font-size:11px}
-#status span b{font-weight:400;color:var(--txt)}
-.ok{color:var(--up)}.warn{color:var(--amber)}.bad{color:var(--down)}.off{color:var(--faint)}
-#cmd{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:5px 10px;border-bottom:1px solid var(--line)}
-#cmd label{color:var(--amber);margin-right:4px}
-#cmd .grp{display:flex;align-items:center;gap:3px}
-#main{flex:1;display:grid;grid-template-columns:1fr 1fr;min-height:0}
-.pane{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line2)}
-.pane:last-child{border-right:0}
-.ph{display:flex;align-items:baseline;gap:10px;padding:4px 8px;background:var(--hdr);border-bottom:1px solid var(--amber-dim)}
-.ph h2{margin:0;font-size:13px;color:var(--amber);letter-spacing:1px}
-.ph .sub{color:var(--dim);font-size:11px}
-.scroll{overflow:auto;flex:1}
+#top button{background:#000;color:var(--amber);border-color:#000}
+#top button:hover{color:#fff}
+#health{font-weight:400}
+#bar{display:flex;flex-wrap:wrap;align-items:center;gap:3px 14px;padding:3px 8px;border-bottom:1px solid var(--line2);flex:none}
+#bar label{color:var(--amber);margin-right:3px}
+#bar .grp{display:flex;align-items:center;gap:2px}
+#menu{position:absolute;display:none;z-index:99999;background:#0d0d0d;border:1px solid var(--amber-dim);min-width:220px;padding:3px 0}
+#menu div{padding:3px 10px;cursor:pointer;color:var(--txt)}
+#menu div:hover{background:var(--amber);color:#000}
+#menu div small{color:var(--dim);margin-left:6px}
+#menu div:hover small{color:#000}
+#ws{position:relative;flex:1;min-height:0}
+.pn{position:absolute;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line2);min-width:180px;min-height:90px}
+.pn.front{border-color:var(--amber-dim)}
+.pn.fill{inset:0!important;width:auto!important;height:auto!important;border:0}
+.pt{display:flex;align-items:center;gap:6px;height:20px;padding:0 4px 0 7px;background:#151515;border-bottom:1px solid var(--line2);cursor:move;flex:none}
+.pn.front .pt{background:#1d1406}
+.pt .tt{color:var(--amber);font-weight:700;letter-spacing:.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pt .sp{flex:1}
+.pt button,.pt select{height:16px;font-size:10.5px;padding:0 4px}
+.pt .x{border:0;background:none;color:var(--faint);font-size:13px;padding:0 3px}
+.pt .x:hover{color:var(--txt)}
+.pb{flex:1;overflow:auto;min-height:0;position:relative;container-type:inline-size}
+/* narrow panels drop the less important columns first */
+@container (max-width:520px){.t-index :is(th,td):is(:nth-child(6),:nth-child(7),:nth-child(8),:nth-child(9),:nth-child(10)){display:none}}
+@container (max-width:340px){.t-index :is(th,td):nth-child(5){display:none}}
+@container (max-width:280px){.t-index :is(th,td):nth-child(4){display:none}}
+@container (max-width:600px){.t-quotes :is(th,td):is(:nth-child(8),:nth-child(9)),.t-spreads :is(th,td):is(:nth-child(9),:nth-child(10)){display:none}}
+@container (max-width:470px){.t-quotes :is(th,td):nth-child(7),.t-spreads :is(th,td):is(:nth-child(7),:nth-child(8)),.t-sources :is(th,td):is(:nth-child(2),:nth-child(4)){display:none}}
+@container (max-width:380px){.t-quotes :is(th,td):nth-child(6),.t-spreads :is(th,td):is(:nth-child(5),:nth-child(6)){display:none}}
+tr.sec td{display:table-cell!important}
+.rz{position:absolute;z-index:2}
+.rz.e{right:-3px;top:0;bottom:0;width:6px;cursor:ew-resize}
+.rz.w{left:-3px;top:0;bottom:0;width:6px;cursor:ew-resize}
+.rz.s{bottom:-3px;left:0;right:0;height:6px;cursor:ns-resize}
+.rz.se{right:-4px;bottom:-4px;width:12px;height:12px;cursor:nwse-resize}
+.rz.sw{left:-4px;bottom:-4px;width:12px;height:12px;cursor:nesw-resize}
+.pn.fill .rz{display:none}
+#ghost{position:absolute;border:1px dashed var(--amber);pointer-events:none;display:none;z-index:99998}
 table{border-collapse:collapse;width:100%}
-th{position:sticky;top:0;background:var(--panel);color:var(--dim);font-weight:400;text-align:right;padding:2px 6px;border-bottom:1px solid var(--line2);white-space:nowrap;z-index:1}
-td{padding:1px 6px;text-align:right;white-space:nowrap;border-bottom:1px solid #0f0f0f}
+th{position:sticky;top:0;background:#0b0b0b;color:var(--dim);font-weight:400;text-align:right;padding:1px 5px;border-bottom:1px solid var(--line2);white-space:nowrap;z-index:1}
+th[title]{text-decoration:underline dotted var(--faint);cursor:help}
+td{padding:0 5px;height:16px;text-align:right;white-space:nowrap}
 th.l,td.l{text-align:left}
-tr.v td{background:#151005;color:var(--amber);font-weight:700;padding-top:6px;border-bottom:1px solid var(--amber-dim)}
-tr.g td{color:var(--txt);font-weight:700;padding-top:4px;background:#0b0b0b}
-tr.g td .gen{color:var(--dim);font-weight:400;margin-left:8px}
+tr.sec td{background:var(--bar);color:var(--bartxt);font-weight:700;height:15px;padding:0 6px;text-align:left;font-size:10.5px;letter-spacing:.4px}
+tr.sec td span{font-weight:400}
 tr.r{cursor:pointer}
 tr.r:hover td{background:#141414}
-tr.r.sel td{background:#1d1608}
-td.px{color:var(--txt);font-weight:700}
-td.co{max-width:230px;overflow:hidden;text-overflow:ellipsis}
-.tick{color:var(--blue);margin-left:6px;font-size:11px}
-.d{color:var(--dim)}
-.up{color:var(--up)}.dn{color:var(--down)}
-svg.sp{display:block}
-#chart{height:230px;border-top:1px solid var(--amber-dim);display:flex;flex-direction:column;background:var(--panel)}
-#chart .ch{display:flex;align-items:center;gap:10px;padding:3px 8px;border-bottom:1px solid var(--line)}
-#chart .ch b{color:var(--amber)}
-#chart .ch .sp{flex:1}
-#cbody{flex:1;position:relative;min-height:0}
-#cbody svg{position:absolute;inset:0;width:100%;height:100%}
-#tip{position:absolute;pointer-events:none;background:#111;border:1px solid var(--line2);padding:3px 6px;display:none;white-space:nowrap;z-index:3}
-#foot{padding:3px 10px;color:var(--dim);font-size:11px;border-top:1px solid var(--line);max-height:48px;overflow:auto}
-#foot b{color:var(--amber);font-weight:400}
-.empty{padding:20px;color:var(--dim)}
+tr.r.sel td{background:#2a1c05}
+td.tk{color:var(--amber);max-width:160px;overflow:hidden;text-overflow:ellipsis}
+td.tk .tic{color:var(--blue);margin-left:5px}
+td.tk .via{color:var(--faint);margin-left:4px}
+td.px{font-weight:700}
+.up{color:var(--up)}.dn{color:var(--down)}.d{color:var(--dim)}.f{color:var(--faint)}
+.ok{color:var(--up)}.warn{color:var(--amber)}.bad{color:var(--down)}.off{color:var(--faint)}
+.empty{padding:14px;color:var(--dim)}
+.doc{padding:6px 9px;color:var(--dim);line-height:1.5}
+.doc b{color:var(--amber);font-weight:400}
+.doc .k{color:var(--txt)}
+.chart{position:absolute;inset:0}
+.chart svg{position:absolute;inset:0;width:100%;height:100%}
+.chart .tip{position:absolute;pointer-events:none;background:#111;border:1px solid var(--line2);padding:2px 6px;display:none;white-space:nowrap;z-index:3}
+.chart .leg{position:absolute;left:58px;top:4px;color:var(--dim);font-size:10.5px;z-index:2}
 </style>
 </head>
 <body>
-<div id="top"><span class="t">GPU PRICE TERMINAL</span><span>USD / GPU-HOUR</span><span class="sp"></span><span id="clock"></span></div>
-<div id="status"></div>
-<div id="cmd">
-  <div class="grp"><label>GROUP</label><button data-k="group" data-v="chip">1 CHIP</button><button data-k="group" data-v="company">2 COMPANY</button></div>
-  <div class="grp"><label>VENDOR</label><button data-k="vendor" data-v="">ALL</button><button data-k="vendor" data-v="NVIDIA">NVDA</button><button data-k="vendor" data-v="AMD">AMD</button><button data-k="vendor" data-v="Google">GOOG TPU</button><button data-k="vendor" data-v="AWS">AMZN</button><button data-k="vendor" data-v="Intel">INTC</button></div>
-  <div class="grp"><label>SIZE</label><button data-k="size" data-v="">ALL</button><button data-k="size" data-v="1">1x</button><button data-k="size" data-v="2-4">2-4x</button><button data-k="size" data-v="8+">8x+</button></div>
-  <div class="grp"><label>TIER</label><button data-k="tier" data-v="">ALL</button><button data-k="tier" data-v="on_demand">ON-DEMAND</button><button data-k="tier" data-v="spot">SPOT</button><button data-k="tier" data-v="community">COMMUNITY</button></div>
+<div id="top"><span>GPU PRICE TERMINAL</span><span style="font-weight:400">USD per GPU-hour</span><span id="health"></span><span class="sp"></span>
+  <button id="addbtn">+ PANEL</button><button id="tilebtn" title="Arrange all panels in a grid">TILE</button><button id="resetbtn" title="Back to the default layout">RESET</button><span id="clock"></span></div>
+<div id="bar">
+  <div class="grp"><label title="GPUs in one rentable unit">GPU/NODE</label><button data-k="node" data-v="">ALL</button><button data-k="node" data-v="1">1</button><button data-k="node" data-v="2-4">2-4</button><button data-k="node" data-v="8+">8+</button><button data-k="node" data-v="0">/GPU</button></div>
+  <div class="grp"><label>TERM</label><button data-k="term" data-v="">ALL</button><button data-k="term" data-v="on_demand">OD</button><button data-k="term" data-v="spot">SPOT</button><button data-k="term" data-v="1y">1Y</button><button data-k="term" data-v="3y">3Y</button><button data-k="term" data-v="community">COMM</button></div>
   <div class="grp"><label>FIND</label><input id="q" placeholder="chip, company, ticker  [/]"></div>
 </div>
-<div id="main">
-  <div class="pane"><div class="ph"><h2>LIVE MARKET</h2><span class="sub">marketplace offers · median, low, depth · every 10-15 min</span></div><div class="scroll" id="live"></div></div>
-  <div class="pane"><div class="ph"><h2>LISTED CLOUD</h2><span class="sub">published list prices · checked daily</span></div><div class="scroll" id="listed"></div></div>
-</div>
-<div id="chart">
-  <div class="ch"><b id="ctitle">HISTORY</b><span id="csub" class="d">click any row to chart its price history</span><span class="sp"></span>
-    <span class="grp" id="ranges"><button data-d="1">1D</button><button data-d="7">7D</button><button data-d="30">30D</button><button data-d="365">1Y</button><button data-d="3650">ALL</button></span></div>
-  <div id="cbody"><div id="tip"></div></div>
-</div>
-<div id="foot"></div>
+<div id="ws"><div id="ghost"></div></div>
+<div id="menu"></div>
 <script>
-const S = {group:"chip", vendor:"", size:"", tier:"", q:"", sel:null, days:7};
-let D = null;
+"use strict";
+const params = new URLSearchParams(location.search);
+const WS = params.get("ws") || "1";
+const LKEY = "gputerm.layout." + WS, GKEY = "gputerm.filters." + WS;
+const IN_APP = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.term);
 const $ = id => document.getElementById(id);
-const TIER = {on_demand:"OD", spot:"SPOT", community:"COMM", traded:"TRADED"};
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const money = v => v == null ? "" : (v >= 100 ? v.toFixed(1) : v.toFixed(2));
-const pct = v => v == null ? '<span class="d">--</span>' : `<span class="${v > 0.005 ? "up" : v < -0.005 ? "dn" : "d"}">${v > 0 ? "+" : ""}${v.toFixed(1)}%</span>`;
-function age(iso){ const m = (Date.now() - Date.parse(iso)) / 60000;
-  return m < 60 ? Math.round(m) + "m" : m < 2880 ? Math.round(m / 60) + "h" : Math.round(m / 1440) + "d"; }
-function sizeTxt(r){ if (!r.n) return '<span class="d">/GPU</span>';
-  return r.n + "x" + (/NVL72/.test(r.raw || "") ? '<span class="d"> NVL72</span>' : ""); }
-function sizeOk(n){ if (!S.size) return true; if (S.size === "1") return n === 1;
-  if (S.size === "2-4") return n >= 2 && n <= 4; return n >= 8; }
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let D = null, SEL = null, TOPZ = 10;
+let G = Object.assign({node: "", term: "", q: ""}, JSON.parse(localStorage.getItem(GKEY) || "{}"));
+G.q = "";
 
-function spark(vals){
-  const pts = vals.map((v, i) => [i, v]).filter(p => p[1] != null);
-  if (pts.length < 2) return '<span class="d">--</span>';
-  const ys = pts.map(p => p[1]), lo = Math.min(...ys), hi = Math.max(...ys), w = 70, h = 14, n = vals.length - 1 || 1;
-  if (hi - lo < 1e-9) return `<svg class="sp" width="${w}" height="${h}"><line x1="${pts[0][0]/n*w}" x2="${w}" y1="${h/2}" y2="${h/2}" stroke="#666" stroke-width="1"/></svg>`;
-  const d = pts.map((p, i) => (i ? "L" : "M") + (p[0] / n * w).toFixed(1) + " " + (h - 1 - (p[1] - lo) / (hi - lo) * (h - 2)).toFixed(1)).join("");
-  const col = ys[ys.length - 1] > ys[0] ? "var(--up)" : ys[ys.length - 1] < ys[0] ? "var(--down)" : "#888";
-  return `<svg class="sp" width="${w}" height="${h}"><path d="${d}" fill="none" stroke="${col}" stroke-width="1.2"/></svg>`;
+const FAMILIES = ["NVIDIA BLACKWELL", "NVIDIA HOPPER", "NVIDIA AMPERE / ADA / CONSUMER", "AMD INSTINCT", "GOOGLE TPU", "AWS TRAINIUM / INFERENTIA", "INTEL GAUDI"];
+function family(c){
+  if (c.vendor === "NVIDIA") return /consumer/.test(c.gen) ? FAMILIES[2] : /Blackwell/.test(c.gen) ? FAMILIES[0] : c.gen === "Hopper" ? FAMILIES[1] : FAMILIES[2];
+  return {AMD: FAMILIES[3], Google: FAMILIES[4], AWS: FAMILIES[5], Intel: FAMILIES[6]}[c.vendor] || "OTHER";
 }
-function chg7(r){ const f = r.spark.find(v => v != null); return f ? (r.price / f - 1) * 100 : null; }
+const VENDORS = [["", "ALL"], ["NVIDIA", "NVDA"], ["AMD", "AMD"], ["Google", "TPU"], ["AWS", "AMZN"], ["Intel", "INTC"]];
+const TERM = {on_demand: "OD", spot: "SPOT", community: "COMM", traded: "TRADE", "1y": "1Y", "3y": "3Y"};
+let CHIP = {};
 
-function filtered(section){
-  const chip = Object.fromEntries(D.chips.map((c, i) => [c.name, {...c, rank: i}]));
-  const q = S.q.toLowerCase();
-  return D.rows.filter(r => r.section === section && chip[r.gpu]
-    && (!S.vendor || chip[r.gpu].vendor === S.vendor) && (!S.tier || r.tier === S.tier) && sizeOk(r.n)
-    && (!q || (r.gpu + " " + r.company + " " + r.ticker + " " + chip[r.gpu].vendor).toLowerCase().includes(q)))
-    .map(r => ({...r, c: chip[r.gpu]}));
+const money = v => v == null ? "" : v >= 100 ? v.toFixed(1) : v >= 10 ? v.toFixed(2) : v.toFixed(3);
+const dash = '<span class="f">--</span>';
+function pct(v){ if (v == null) return dash;
+  if (Math.abs(v) < 0.005) return '<span class="d">0.00%</span>';
+  return `<span class="${v > 0 ? "up" : "dn"}">${v > 0 ? "+" : ""}${v.toFixed(2)}%</span>`; }
+function last(v, chg){
+  if (v == null) return dash;
+  if (chg == null || Math.abs(chg) < 0.005) return money(v);
+  return `<span class="${chg > 0 ? "up" : "dn"}">${chg > 0 ? "↑" : "↓"}${money(v)}</span>`; }
+function nodeTxt(q){ if (!q.n) return '<span class="d">/GPU</span>';
+  return (/NVL72/.test(q.raw || "") ? '<span class="d">NVL72·</span>' : "") + q.n; }
+function nodeOk(n){ const f = G.node; if (!f) return true; if (f === "0") return n === 0; if (f === "1") return n === 1;
+  if (f === "2-4") return n >= 2 && n <= 4; return n >= 8; }
+function agoTxt(sec){ const m = sec / 60; return m < 60 ? Math.round(m) + "m" : m < 2880 ? Math.round(m / 60) + "h" : Math.round(m / 1440) + "d"; }
+const NODE_TIP = "GPUs per rentable unit. 1 = a single-GPU machine. 8 = a whole 8-GPU server (the standard HGX node for training). NVL72·4 = a 4-GPU slice of a 72-GPU NVLink rack (GB200/GB300). 16/12 = AWS Trainium/Inferentia chips per instance. /GPU = sold per GPU, any count. Price is always per single GPU-hour.";
+const TERM_TIP = "OD = on-demand, cancel any time. SPOT = interruptible / preemptible. COMM = community host (consumer-grade hosting). 1Y / 3Y = reserved contract, no upfront, effective hourly rate. TRADE = actual exchange fills.";
+const IDX_TIP = "Chip index = the median of each company's on-demand price, one vote per company (like the SemiAnalysis and Silicon Data indices). LOW/HIGH = cheapest and dearest on-demand quote. #CO = companies quoting.";
+
+function matchQ(text){ const q = G.q.trim().toLowerCase(); return !q || text.toLowerCase().includes(q); }
+function chipsFor(p){ return D.chips.filter(c => (!p.vendor || c.vendor === p.vendor)); }
+function quotesFor(p, section){
+  return D.quotes.filter(r => r.section === section && CHIP[r.gpu] && (!p.vendor || CHIP[r.gpu].vendor === p.vendor)
+    && (!G.term || r.tier === G.term) && nodeOk(r.n) && matchQ(r.gpu + " " + r.company + " " + r.ticker + " " + CHIP[r.gpu].vendor));
+}
+function idx(section, gpu){ return D.index.find(i => i.section === section && i.gpu === gpu); }
+function isSel(kind, a, b){ return SEL && SEL.kind === kind && (kind === "index" ? SEL.gpu === a && SEL.section === b : SEL.key === a); }
+const selAttr = o => `data-sel="${esc(JSON.stringify(o))}"`;
+
+function bySections(items, keyFn, headFn, rowFn, ncol){
+  let h = "", cur = null, buf = [];
+  const flush = () => { if (buf.length) h += `<tr class="sec"><td colspan="${ncol}">${headFn(cur, buf.length)}</td></tr>` + buf.join(""); buf = []; };
+  for (const it of items) { const k = keyFn(it); if (k !== cur) { flush(); cur = k; } buf.push(rowFn(it)); }
+  flush(); return h;
 }
 
-function table(section){
-  const live = section === "live", rows = filtered(section);
-  if (!rows.length) return `<div class="empty">No ${live ? "live" : "listed"} quotes match.${D.rows.length ? "" : " The fetcher is still collecting; first prices arrive within a minute."}</div>`;
-  const byChip = S.group === "chip";
-  const cols = [byChip ? "COMPANY" : "CHIP", "TIER", "SIZE", "$/GPU-HR"].concat(live ? ["LOW", "DEPTH", "24H"] : ["7D CHG"], ["7D", live ? "AGE" : "REGION"]);
-  const ncol = cols.length;
-  let h = "<table><thead><tr>" + cols.map((c, i) => `<th class="${i < 2 ? "l" : ""}">${c}</th>`).join("") + "</tr></thead><tbody>";
-  const groups = new Map();
-  if (byChip) {
-    rows.sort((a, b) => a.c.rank - b.c.rank || a.price - b.price);
-    for (const r of rows) { const k = r.gpu; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
-  } else {
-    rows.sort((a, b) => a.company.localeCompare(b.company) || a.c.rank - b.c.rank || a.price - b.price);
-    for (const r of rows) { const k = r.company; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+function renderIndex(p, el, section){
+  const live = section === "live";
+  const rows = chipsFor(p).map(c => ({c: CHIP[c.name], i: idx(section, c.name)})).filter(x => x.i && x.i.mid != null && matchQ(x.c.name + " " + x.c.vendor));
+  if (!rows.length) { el.innerHTML = `<div class="empty">No ${section} index yet.</div>`; return; }
+  rows.sort((a, b) => FAMILIES.indexOf(family(a.c)) - FAMILIES.indexOf(family(b.c)) || a.c.rank - b.c.rank);
+  const cols = `<th class="l" title="${IDX_TIP}">CHIP</th><th title="${IDX_TIP}">INDEX</th><th>%1D</th><th>%1W</th><th>%1M</th><th>YTD</th><th>LOW</th><th>HIGH</th><th title="Companies quoting">#CO</th>` + (live ? `<th title="Offers available right now (marketplaces)">AVAIL</th>` : "");
+  el.innerHTML = `<table><thead><tr>${cols}</tr></thead><tbody>` + bySections(rows, x => family(x.c), (f, n) => `${f} <span>(${n})</span>`, x => {
+    const i = x.i;
+    return `<tr class="r${isSel("index", x.c.name, section) ? " sel" : ""}" ${selAttr({kind: "index", gpu: x.c.name, section})}>`
+      + `<td class="l tk">${esc(x.c.name)}</td><td class="px">${last(i.mid, i.d1)}</td><td>${pct(i.d1)}</td><td>${pct(i.w1)}</td><td>${pct(i.m1)}</td><td>${pct(i.ytd)}</td>`
+      + `<td>${money(i.lo)}</td><td>${money(i.hi)}</td><td class="d">${i.nprov}</td>` + (live ? `<td class="d">${i.avail || ""}</td>` : "") + "</tr>";
+  }, live ? 10 : 9) + "</tbody></table>";
+}
+
+function renderQuotes(p, el, section){
+  const live = section === "live", byChip = (p.group || "chip") === "chip";
+  const rows = quotesFor(p, section);
+  if (!rows.length) { el.innerHTML = `<div class="empty">No ${section} quotes match.${D.quotes.length ? "" : " First prices arrive about a minute after the app starts."}</div>`; return; }
+  if (byChip) rows.sort((a, b) => CHIP[a.gpu].rank - CHIP[b.gpu].rank || a.price - b.price);
+  else rows.sort((a, b) => a.company.localeCompare(b.company) || CHIP[a.gpu].rank - CHIP[b.gpu].rank || a.price - b.price);
+  const cols = `<th class="l">${byChip ? "COMPANY" : "CHIP"}</th><th title="${NODE_TIP}">GPU/NODE</th><th class="l" title="${TERM_TIP}">TERM</th><th>LAST</th><th>%1D</th><th>%1W</th><th>%1M</th>`
+    + (live ? `<th title="Lowest offer">LOW</th><th title="Offers available right now">AVAIL</th>` : `<th>YTD</th><th class="l">REGION</th>`);
+  const tick = Object.fromEntries(rows.map(r => [r.company, r.ticker]));
+  el.innerHTML = `<table><thead><tr>${cols}</tr></thead><tbody>` + bySections(rows, r => byChip ? r.gpu : r.company,
+    (k, n) => byChip ? `${esc(k)} <span>· ${esc(CHIP[k].vendor)} ${esc(CHIP[k].gen)} (${n})</span>` : `${esc(k)}${tick[k] ? " <span>" + tick[k] + "</span>" : ""} <span>(${n})</span>`,
+    r => {
+      const via = r.company.endsWith("(via Shadeform)");
+      const name = byChip ? `${esc(via ? r.company.replace(" (via Shadeform)", "") : r.company)}${r.ticker ? `<span class="tic">${r.ticker}</span>` : ""}${via ? '<span class="via">shdf</span>' : ""}` : esc(r.gpu);
+      return `<tr class="r${isSel("quote", r.key) ? " sel" : ""}" ${selAttr({kind: "quote", key: r.key, gpu: r.gpu, section})} title="${esc(r.raw || "")}${r.region ? " · " + esc(r.region) : ""} · updated ${agoTxt(D.now - Date.parse(r.at) / 1000)} ago">`
+        + `<td class="l tk">${name}</td><td>${nodeTxt(r)}</td><td class="l d">${TERM[r.tier] || r.tier}</td><td class="px">${last(r.price, r.d1)}</td>`
+        + `<td>${pct(r.d1)}</td><td>${pct(r.w1)}</td><td>${pct(r.m1)}</td>`
+        + (live ? `<td class="d">${money(r.low)}</td><td class="d">${r.avail ?? ""}</td>` : `<td>${pct(r.ytd)}</td><td class="l d">${esc(r.region || "")}</td>`) + "</tr>";
+    }, 9) + "</tbody></table>";
+}
+
+function renderSpreads(p, el){
+  const rows = chipsFor(p).map(c => ({c: CHIP[c.name], L: idx("live", c.name), S: idx("listed", c.name)})).filter(x => (x.L || x.S) && matchQ(x.c.name + " " + x.c.vendor));
+  if (!rows.length) { el.innerHTML = '<div class="empty">No data yet.</div>'; return; }
+  rows.sort((a, b) => FAMILIES.indexOf(family(a.c)) - FAMILIES.indexOf(family(b.c)) || a.c.rank - b.c.rank);
+  const rel = (a, b) => (a != null && b) ? (a / b - 1) * 100 : null;
+  const v = x => money(x) || dash;
+  const tips = {mkt: "Live marketplace index (on-demand)", list: "Listed cloud index (on-demand)", prem: "How far list prices sit above the live market. High = pricing power for the listed clouds.",
+    spot: "Median spot / preemptible price (live if any, else listed)", sd: "Spot vs the on-demand reference (list if available, else market)", y1: "1-year reserved median", y1d: "1-year reserved vs list on-demand", y3: "3-year reserved median", y3d: "3-year reserved vs list on-demand"};
+  const cols = `<th class="l">CHIP</th><th title="${tips.mkt}">MKT OD</th><th title="${tips.list}">LIST OD</th><th title="${tips.prem}">LIST PREM</th><th title="${tips.spot}">SPOT</th><th title="${tips.sd}">SPOT DISC</th><th title="${tips.y1}">1Y</th><th title="${tips.y1d}">1Y DISC</th><th title="${tips.y3}">3Y</th><th title="${tips.y3d}">3Y DISC</th>`;
+  el.innerHTML = `<table><thead><tr>${cols}</tr></thead><tbody>` + bySections(rows, x => family(x.c), (f, n) => `${f} <span>(${n})</span>`, x => {
+    const m = x.L && x.L.mid, l = x.S && x.S.mid, sp = (x.L && x.L.spot) ?? (x.S && x.S.spot), y1 = x.S && x.S.r1y, y3 = x.S && x.S.r3y, ref = l || m;
+    const sec = l != null ? "listed" : "live";
+    return `<tr class="r${isSel("index", x.c.name, sec) ? " sel" : ""}" ${selAttr({kind: "index", gpu: x.c.name, section: sec})}>`
+      + `<td class="l tk">${esc(x.c.name)}</td><td class="px">${v(m)}</td><td class="px">${v(l)}</td><td>${pct(rel(l, m))}</td>`
+      + `<td>${v(sp)}</td><td>${pct(rel(sp, ref))}</td><td>${v(y1)}</td><td>${pct(rel(y1, l))}</td><td>${v(y3)}</td><td>${pct(rel(y3, l))}</td></tr>`;
+  }, 10) + "</tbody></table>";
+}
+
+function renderSources(p, el){
+  const now = D.now;
+  let h = `<table><thead><tr><th class="l">SOURCE</th><th class="l">SECTION</th><th>LAST OK</th><th>EVERY</th><th class="l">STATUS</th></tr></thead><tbody>`;
+  for (const s of D.sources) {
+    let cls = "ok", st = "ok";
+    if (!s.has_key) { cls = "off"; st = "optional free key " + (s.key_env || ""); }
+    else if (s.stale) { cls = "bad"; st = "stale: " + (s.error || ""); }
+    else if (s.fails) { cls = "warn"; st = "retrying: " + (s.error || ""); }
+    else if (!s.last_ok) { cls = "warn"; st = "waiting for first fetch"; }
+    h += `<tr title="${esc(s.error || "")}"><td class="l tk">${esc(s.name)}</td><td class="l d">${s.section.toUpperCase()}</td><td>${s.last_ok ? agoTxt(now - s.last_ok) : "--"}</td><td class="d">${s.interval >= 86400 ? "1d" : Math.round(s.interval / 60) + "m"}</td><td class="l"><span class="${cls}">●</span> <span class="d">${esc(st.slice(0, 80))}</span></td></tr>`;
   }
-  let vendor = null;
-  for (const [g, rs] of groups) {
-    if (byChip && rs[0].c.vendor !== vendor) { vendor = rs[0].c.vendor; h += `<tr class="v"><td class="l" colspan="${ncol}">${esc(vendor)}</td></tr>`; }
-    const head = byChip ? `${esc(g)}<span class="gen">${esc(rs[0].c.vendor)} ${esc(rs[0].c.gen)} · ${rs.length}</span>`
-                        : `${esc(g)}${rs[0].ticker ? `<span class="tick">${rs[0].ticker}</span>` : ""}<span class="gen">${rs.length}</span>`;
-    h += `<tr class="g"><td class="l" colspan="${ncol}">${head}</td></tr>`;
-    for (const r of rs) {
-      const first = byChip ? `${esc(r.company)}${r.ticker ? `<span class="tick">${r.ticker}</span>` : ""}` : esc(r.gpu);
-      const sel = S.sel && S.sel.key === r.key ? " sel" : "";
-      h += `<tr class="r${sel}" data-key="${esc(r.key)}" title="${esc(r.raw || "")}${r.region ? " · " + esc(r.region) : ""}">`
-        + `<td class="l co">${first}</td><td class="l">${TIER[r.tier] || r.tier}</td><td>${sizeTxt(r)}</td><td class="px">${money(r.price)}</td>`
-        + (live ? `<td>${r.low != null ? money(r.low) : ""}</td><td class="d">${r.offers ?? ""}</td><td>${pct(r.d24)}</td>` : `<td>${pct(chg7(r))}</td>`)
-        + `<td>${spark(r.spark)}</td><td class="d">${live ? age(r.at) : esc(r.region || "")}</td></tr>`;
-    }
-  }
-  return h + "</tbody></table>";
-}
-
-function status(){
-  const now = Date.now() / 1000;
-  $("status").innerHTML = D.sources.map(s => {
-    let cls = "ok", txt;
-    if (!s.has_key) { cls = "off"; txt = "no key"; }
-    else if (!s.last_ok) { cls = s.fails ? "bad" : "warn"; txt = s.fails ? "failing" : "waiting"; }
-    else { const m = (now - s.last_ok) / 60; txt = m < 60 ? Math.round(m) + "m" : m < 2880 ? Math.round(m / 60) + "h" : Math.round(m / 1440) + "d";
-      if (s.stale || s.fails) cls = s.stale ? "bad" : "warn"; }
-    const tip = s.error ? esc(s.error) : s.key_env && !s.has_key ? "optional free key: " + s.key_env : "";
-    return `<span title="${tip}"><span class="${cls}">●</span> <b>${esc(s.name)}</b> ${txt}</span>`;
-  }).join("");
-  const have = new Set(D.rows.map(r => r.gpu));
+  h += "</tbody></table>";
+  const have = new Set(D.quotes.map(q => q.gpu));
   const missing = D.chips.filter(c => !have.has(c.name)).map(c => c.name);
-  $("foot").innerHTML = `<b>NO PUBLIC HOURLY PRICE:</b> ` + D.unpriced.map(u => `${esc(u.name)} <span class="off">(${esc(u.why)})</span>`).join(" · ")
-    + (missing.length ? ` &nbsp; <b>TRACKED, NO QUOTE RIGHT NOW:</b> ${missing.map(esc).join(", ")}` : "");
+  h += `<div class="doc"><b>GPU/NODE</b> ${esc(NODE_TIP)}<br><b>TERM</b> ${esc(TERM_TIP)}<br><b>INDEX</b> ${esc(IDX_TIP)} %1D / %1W / %1M / YTD compare with the daily close 1, 7 and 30 days ago and on Dec 31.<br>`
+    + `<b>NO PUBLIC HOURLY PRICE</b> ${D.unpriced.map(u => `<span class="k">${esc(u.name)}</span> (${esc(u.why)})`).join(" · ")}`
+    + (missing.length ? `<br><b>TRACKED, NO QUOTE RIGHT NOW</b> <span class="k">${missing.map(esc).join(", ")}</span>` : "") + "</div>";
+  el.innerHTML = h;
 }
 
-function render(){
-  if (!D) return;
-  for (const b of document.querySelectorAll("#cmd button")) b.classList.toggle("on", S[b.dataset.k] === b.dataset.v);
-  for (const b of document.querySelectorAll("#ranges button")) b.classList.toggle("on", +b.dataset.d === S.days);
-  for (const sec of ["live", "listed"]) { const el = $(sec), top = el.scrollTop; el.innerHTML = table(sec); el.scrollTop = top; }
-  status();
+const CH = {};
+async function renderChart(p, el){
+  if (!SEL) { el.innerHTML = '<div class="empty">Click any row in another panel to chart its history. Index rows show the median with the low-high band.</div>'; return; }
+  const days = p.days || 30;
+  const sig = JSON.stringify([SEL, days, D.now]);
+  if (!CH[p.id] || CH[p.id].sig !== sig) {
+    const u = `/api/history?gpu=${encodeURIComponent(SEL.gpu)}&section=${SEL.section}&days=${days}` + (SEL.kind === "quote" ? "&key=" + encodeURIComponent(SEL.key) : "");
+    try { CH[p.id] = {sig, data: await (await fetch(u)).json()}; } catch (e) { return; }
+  }
+  drawChart(p, el, CH[p.id].data);
 }
-
-async function load(){
-  try { D = await (await fetch("/api/data")).json(); render(); if (S.sel) loadChart(); }
-  catch (e) { $("status").innerHTML = '<span class="bad">●</span> app server not responding: start it with the GPU Terminal launcher'; }
-}
-
-// ---- history chart: every company for the chosen chip; the clicked row in amber ----
-let CH = null;
-async function loadChart(){
-  const s = S.sel; if (!s) return;
-  const sec = s.key.split("|")[0];
-  const res = await (await fetch(`/api/history?gpu=${encodeURIComponent(s.gpu)}&section=${sec}&days=${S.days}`)).json();
-  CH = res; drawChart();
-}
-function drawChart(){
-  const box = $("cbody"), W = box.clientWidth, H = box.clientHeight, s = S.sel;
-  box.querySelectorAll("svg").forEach(e => e.remove());
-  if (!CH || !s) return;
-  const sel = CH.series.find(x => x.key === s.key);
-  $("ctitle").textContent = `${s.gpu} · ${s.key.split("|")[0].toUpperCase()}`;
-  $("csub").innerHTML = sel ? `<span style="color:var(--amber)">━ ${esc(sel.company)} ${TIER[sel.tier] || sel.tier} ${sel.n ? sel.n + "x" : "/GPU"}</span> <span class="d">━ other companies for this chip (grey)</span>` : "no history yet";
-  const all = CH.series.flatMap(x => x.points);
-  if (!all.length) return;
-  const L = 52, R = 12, T = 10, B = 20;
-  const t0 = Date.now() - S.days * 864e5, t1 = Date.now();
-  let lo = Math.min(...all.map(p => p[1])), hi = Math.max(...all.map(p => p[1]));
-  if (hi - lo < 0.01) { lo -= 0.5; hi += 0.5; } const pad = (hi - lo) * 0.08; lo = Math.max(0, lo - pad); hi += pad;
-  const x = t => L + (t - t0) / (t1 - t0) * (W - L - R), y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
-  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+function drawChart(p, el, data){
+  el.innerHTML = '<div class="chart"><div class="leg"></div><div class="tip"></div></div>';
+  const box = el.firstChild, W = box.clientWidth, H = box.clientHeight;
+  if (W < 50 || H < 40 || !SEL) return;
+  const isIdx = SEL.kind === "index";
+  const main = isIdx ? data.series.find(s => s.key.endsWith("|mid")) : data.series.find(s => s.key === SEL.key);
+  const lo = isIdx && data.series.find(s => s.key.endsWith("|lo")), hi = isIdx && data.series.find(s => s.key.endsWith("|hi"));
+  const others = isIdx ? [] : data.series.filter(s => s !== main);
+  const q = !isIdx && D.quotes.find(x => x.key === SEL.key);
+  box.querySelector(".leg").innerHTML = isIdx
+    ? `<span style="color:var(--amber)">━ ${esc(SEL.gpu)} ${SEL.section.toUpperCase()} INDEX</span> <span style="color:#666">▇ low-high range</span>`
+    : `<span style="color:var(--amber)">━ ${esc(q ? q.company : "")} ${esc(SEL.gpu)} ${q ? (TERM[q.tier] || q.tier) + " " + (q.n ? q.n + "/node" : "/GPU") : ""}</span> <span style="color:#666">━ other ${SEL.section} quotes for this chip</span>`;
+  const all = [main, lo, hi, ...others].filter(Boolean).flatMap(s => s.points);
+  if (!all.length || !main) { box.insertAdjacentHTML("beforeend", '<div class="empty" style="padding-top:26px">No history yet for this row.</div>'); return; }
+  const Lm = 52, R = 10, T = 22, B = 18, days = p.days || 30;
+  const t1 = Date.now(), t0 = Math.max(t1 - days * 864e5, Math.min(...all.map(x => x[0])));
+  let ylo = Math.min(...all.map(x => x[1])), yhi = Math.max(...all.map(x => x[1]));
+  if (yhi - ylo < 0.01) { ylo -= 0.5; yhi += 0.5; } const pad = (yhi - ylo) * 0.08; ylo = Math.max(0, ylo - pad); yhi += pad;
+  const x = t => Lm + (Math.max(t, t0) - t0) / (t1 - t0 || 1) * (W - Lm - R), y = v => T + (1 - (v - ylo) / (yhi - ylo)) * (H - T - B);
+  const path = pts => pts.length ? pts.map((pt, i) => (i ? "L" : "M") + x(pt[0]).toFixed(1) + " " + y(pt[1]).toFixed(1)).join("") + `L${x(t1).toFixed(1)} ${y(pts[pts.length - 1][1]).toFixed(1)}` : "";
   let g = "";
-  for (let i = 0; i <= 4; i++) { const v = lo + (hi - lo) * i / 4, yy = y(v).toFixed(1);
-    g += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="#1c1c1c"/><text x="${L - 6}" y="${+yy + 4}" fill="#8c8c8c" font-size="10" text-anchor="end">${money(v)}</text>`; }
-  for (let i = 0; i <= 5; i++) { const t = t0 + (t1 - t0) * i / 5, d = new Date(t);
-    const lab = S.days <= 1 ? d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : d.toLocaleDateString([], {month: "short", day: "numeric"});
-    g += `<text x="${x(t)}" y="${H - 5}" fill="#8c8c8c" font-size="10" text-anchor="${i === 0 ? "start" : i === 5 ? "end" : "middle"}">${lab}</text>`; }
-  const path = pts => pts.map((p, i) => (i ? "L" : "M") + x(Math.max(p[0], t0)).toFixed(1) + " " + y(p[1]).toFixed(1)).join("") + (pts.length ? `L${x(t1).toFixed(1)} ${y(pts[pts.length - 1][1]).toFixed(1)}` : "");
-  for (const sr of CH.series) if (sr !== sel && sr.points.length) g += `<path d="${path(sr.points)}" fill="none" stroke="#3a3a3a" stroke-width="1"/>`;
-  if (sel && sel.points.length) g += `<path d="${path(sel.points)}" fill="none" stroke="var(--amber)" stroke-width="2"/>`;
-  g += `<line id="xh" y1="${T}" y2="${H - B}" stroke="#666" stroke-dasharray="2 2" visibility="hidden"/><circle id="xd" r="4" fill="var(--amber)" stroke="#000" stroke-width="2" visibility="hidden"/>`;
-  svg.innerHTML = g; box.appendChild(svg);
-  const tip = $("tip");
+  for (let i = 0; i <= 4; i++) { const v = ylo + (yhi - ylo) * i / 4, yy = y(v).toFixed(1);
+    g += `<line x1="${Lm}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="#191919"/><text x="${Lm - 6}" y="${+yy + 3.5}" fill="#8a8a8a" font-size="10" text-anchor="end">${money(v)}</text>`; }
+  for (let i = 0; i <= 4; i++) { const t = t0 + (t1 - t0) * i / 4, d = new Date(t);
+    const lab = days <= 1 ? d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : d.toLocaleDateString([], {month: "short", day: "numeric"});
+    g += `<text x="${x(t)}" y="${H - 4}" fill="#8a8a8a" font-size="10" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${lab}</text>`; }
+  if (lo && hi && lo.points.length && hi.points.length) {
+    const up = hi.points.map(pt => [x(pt[0]), y(pt[1])]), dn = lo.points.map(pt => [x(pt[0]), y(pt[1])]).reverse();
+    up.push([x(t1), y(hi.points[hi.points.length - 1][1])]); dn.unshift([x(t1), y(lo.points[lo.points.length - 1][1])]);
+    g += `<path d="M${up.concat(dn).map(a => a[0].toFixed(1) + " " + a[1].toFixed(1)).join("L")}Z" fill="#2a2a2a" opacity=".85"/>`;
+  }
+  for (const s of others) g += `<path d="${path(s.points)}" fill="none" stroke="#3c3c3c" stroke-width="1"/>`;
+  g += `<path d="${path(main.points)}" fill="none" stroke="#ffa028" stroke-width="2"/>`;
+  g += `<line class="xh" y1="${T}" y2="${H - B}" stroke="#777" stroke-dasharray="2 2" visibility="hidden"/><circle class="xd" r="4" fill="#ffa028" stroke="#000" stroke-width="2" visibility="hidden"/>`;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.innerHTML = g; box.appendChild(svg);
+  const tip = box.querySelector(".tip");
+  const at = (s, t) => { let r = null; if (s) for (const pt of s.points) { if (pt[0] <= t) r = pt; else break; } return r; };
+  svg.onmouseleave = () => { tip.style.display = "none"; svg.querySelectorAll(".xh,.xd").forEach(e => e.setAttribute("visibility", "hidden")); };
   svg.onmousemove = ev => {
-    if (!sel || !sel.points.length) return;
-    const rect = svg.getBoundingClientRect(), mx = ev.clientX - rect.left, t = t0 + (mx - L) / (W - L - R) * (t1 - t0);
-    let p = null; for (const q of sel.points) { if (q[0] <= t) p = q; else break; }
-    if (!p || mx < L) { svg.onmouseleave(); return; }
-    const xh = svg.querySelector("#xh"), xd = svg.querySelector("#xd");
+    const mx = ev.clientX - svg.getBoundingClientRect().left, t = t0 + (mx - Lm) / (W - Lm - R) * (t1 - t0), pt = at(main, t);
+    if (!pt || mx < Lm) { svg.onmouseleave(); return; }
+    const xh = svg.querySelector(".xh"), xd = svg.querySelector(".xd");
     xh.setAttribute("x1", mx); xh.setAttribute("x2", mx); xh.setAttribute("visibility", "visible");
-    xd.setAttribute("cx", mx); xd.setAttribute("cy", y(p[1])); xd.setAttribute("visibility", "visible");
-    tip.style.display = "block"; tip.innerHTML = `${new Date(t).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"})} &nbsp;<b>$${money(p[1])}</b>`;
-    tip.style.left = Math.min(mx + 12, W - tip.offsetWidth - 4) + "px"; tip.style.top = (y(p[1]) - 28) + "px";
+    xd.setAttribute("cx", mx); xd.setAttribute("cy", y(pt[1])); xd.setAttribute("visibility", "visible");
+    const l2 = at(lo, t), h2 = at(hi, t);
+    tip.style.display = "block";
+    tip.innerHTML = `${new Date(t).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"})} &nbsp;<b>$${money(pt[1])}</b>` + (l2 && h2 ? ` <span class="d">range ${money(l2[1])}–${money(h2[1])}</span>` : "");
+    tip.style.left = Math.max(Lm, Math.min(mx + 12, W - tip.offsetWidth - 4)) + "px"; tip.style.top = Math.max(0, y(pt[1]) - 30) + "px";
   };
-  svg.onmouseleave = () => { tip.style.display = "none"; svg.querySelectorAll("#xh,#xd").forEach(e => e.setAttribute("visibility", "hidden")); };
 }
 
-document.addEventListener("click", ev => {
-  const b = ev.target.closest("#cmd button"); if (b) { S[b.dataset.k] = b.dataset.v; render(); return; }
-  const rb = ev.target.closest("#ranges button"); if (rb) { S.days = +rb.dataset.d; render(); loadChart(); return; }
-  const tr = ev.target.closest("tr.r"); if (tr) { const r = D.rows.find(x => x.key === tr.dataset.key); if (r) { S.sel = {key: r.key, gpu: r.gpu}; render(); loadChart(); } }
-});
-$("q").addEventListener("input", e => { S.q = e.target.value; render(); });
+const TYPES = {
+  index_live:    {title: "LIVE · CHIP INDEX",   desc: "marketplace index per chip",      vendor: true, render: (p, el) => renderIndex(p, el, "live")},
+  quotes_live:   {title: "LIVE · QUOTES",       desc: "every marketplace quote",         vendor: true, group: true, render: (p, el) => renderQuotes(p, el, "live")},
+  index_listed:  {title: "LISTED · CHIP INDEX", desc: "cloud list-price index per chip", vendor: true, render: (p, el) => renderIndex(p, el, "listed")},
+  quotes_listed: {title: "LISTED · QUOTES",     desc: "every published cloud price",     vendor: true, group: true, render: (p, el) => renderQuotes(p, el, "listed")},
+  spreads:       {title: "SPREADS & TERMS",     desc: "list vs market, spot, 1Y/3Y",     vendor: true, render: renderSpreads},
+  chart:         {title: "HISTORY",             desc: "chart of the selected row",       range: true, render: renderChart},
+  sources:       {title: "SOURCES & LEGEND",    desc: "feed health, definitions",        render: renderSources},
+};
+function defaultLayout(){
+  const t = Date.now().toString(36);
+  return [
+    {type: "index_live",    x: 0,   y: 0,   w: .24, h: .56},
+    {type: "quotes_live",   x: .24, y: 0,   w: .26, h: .56},
+    {type: "index_listed",  x: .5,  y: 0,   w: .24, h: .56},
+    {type: "quotes_listed", x: .74, y: 0,   w: .26, h: .56},
+    {type: "chart",         x: 0,   y: .56, w: .5,  h: .44, days: 30},
+    {type: "spreads",       x: .5,  y: .56, w: .32, h: .44},
+    {type: "sources",       x: .82, y: .56, w: .18, h: .44},
+  ].map((p, i) => Object.assign({id: "p" + i + t, z: i + 1, vendor: "", group: "chip"}, p));
+}
+let L = null;
+try { L = JSON.parse(localStorage.getItem(LKEY) || "null"); } catch (e) {}
+if (!L && params.get("init")) { try { L = JSON.parse(decodeURIComponent(escape(atob(params.get("init"))))); } catch (e) {} }
+if (!Array.isArray(L) || !L.length) L = defaultLayout();
+const SOLO = WS !== "1" && L.length === 1;
+const save = () => { localStorage.setItem(LKEY, JSON.stringify(L)); localStorage.setItem(GKEY, JSON.stringify(Object.assign({}, G, {q: ""}))); };
+
+const wsEl = $("ws"), ghost = $("ghost");
+const SNAP = 1 / 96, snap = v => Math.round(v / SNAP) * SNAP;
+function place(p, el){
+  el.style.left = (p.x * 100) + "%"; el.style.top = (p.y * 100) + "%";
+  el.style.width = (p.w * 100) + "%"; el.style.height = (p.h * 100) + "%"; el.style.zIndex = p.z;
+}
+function frontmost(){ const m = Math.max(...L.map(p => p.z)); for (const el of wsEl.querySelectorAll(".pn")) el.classList.toggle("front", +el.style.zIndex === m && L.length > 1); }
+function raise(p, el){ if (p.z < TOPZ) { p.z = ++TOPZ; el.style.zIndex = p.z; save(); } frontmost(); }
+function build(){
+  wsEl.querySelectorAll(".pn").forEach(e => e.remove());
+  TOPZ = Math.max(10, ...L.map(p => p.z));
+  for (const p of L) {
+    const T = TYPES[p.type]; if (!T) continue;
+    const el = document.createElement("div"); el.className = "pn" + (SOLO ? " fill" : ""); el.dataset.id = p.id;
+    let ctl = "";
+    if (T.vendor) ctl += `<select class="vsel" title="Vendor filter for this panel">${VENDORS.map(v => `<option value="${v[0]}"${(p.vendor || "") === v[0] ? " selected" : ""}>${v[1]}</option>`).join("")}</select>`;
+    if (T.group) ctl += `<button class="gbtn" title="Group rows by chip or by company">${(p.group || "chip") === "chip" ? "BY CHIP" : "BY COMPANY"}</button>`;
+    if (T.range) ctl += [1, 7, 30, 365, 3650].map(d => `<button class="rbtn${(p.days || 30) === d ? " on" : ""}" data-d="${d}">${{1: "1D", 7: "1W", 30: "1M", 365: "1Y", 3650: "ALL"}[d]}</button>`).join("");
+    el.innerHTML = `<div class="pt"><span class="tt">${T.title}</span><span class="sp"></span>${ctl}`
+      + (SOLO ? "" : `<button class="x pop" title="Open in its own window">⧉</button><button class="x cls" title="Close panel">×</button>`) + `</div><div class="pb t-${p.type.split("_")[0]}"></div>`
+      + ["e", "w", "s", "se", "sw"].map(d => `<div class="rz ${d}" data-d="${d}"></div>`).join("");
+    place(p, el); wsEl.appendChild(el);
+    el.addEventListener("mousedown", () => raise(p, el), true);
+    el.querySelector(".pt").addEventListener("mousedown", ev => { if (ev.target.closest("button,select") || SOLO) return; drag(ev, p, el, "move"); });
+    el.querySelectorAll(".rz").forEach(h => h.addEventListener("mousedown", ev => drag(ev, p, el, h.dataset.d)));
+    const cls = el.querySelector(".cls"); if (cls) cls.onclick = () => { L = L.filter(x => x !== p); save(); el.remove(); frontmost(); };
+    const pop = el.querySelector(".pop"); if (pop) pop.onclick = () => popOut(p);
+    const vs = el.querySelector(".vsel"); if (vs) vs.onchange = () => { p.vendor = vs.value; save(); renderPanel(p); };
+    const gb = el.querySelector(".gbtn"); if (gb) gb.onclick = () => { p.group = (p.group || "chip") === "chip" ? "company" : "chip"; gb.textContent = p.group === "chip" ? "BY CHIP" : "BY COMPANY"; save(); renderPanel(p); };
+    el.querySelectorAll(".rbtn").forEach(b => b.onclick = () => { p.days = +b.dataset.d; el.querySelectorAll(".rbtn").forEach(o => o.classList.toggle("on", o === b)); save(); renderPanel(p); });
+    if (T.range) new ResizeObserver(() => { if (CH[p.id] && SEL) drawChart(p, el.querySelector(".pb"), CH[p.id].data); }).observe(el);
+  }
+  frontmost(); renderAll();
+}
+function drag(ev, p, el, mode){
+  ev.preventDefault();
+  const R = wsEl.getBoundingClientRect(), sx = ev.clientX, sy = ev.clientY, o = {x: p.x, y: p.y, w: p.w, h: p.h};
+  const minW = 180 / R.width, minH = 90 / R.height;
+  // magnetic edges: the workspace border and every other panel's edges
+  const xs = [0, 1], ys = [0, 1];
+  for (const q of L) if (q !== p) { xs.push(q.x, q.x + q.w); ys.push(q.y, q.y + q.h); }
+  const near = (v, cands, px) => { for (const c of cands) if (Math.abs(v - c) * px < 9) return c; return null; };
+  const calc0 = e => {
+    const dx = (e.clientX - sx) / R.width, dy = (e.clientY - sy) / R.height, n = Object.assign({}, o);
+    if (mode === "move") { n.x = snap(Math.min(Math.max(0, o.x + dx), 1 - o.w)); n.y = snap(Math.min(Math.max(0, o.y + dy), 1 - o.h)); }
+    if (mode.includes("e")) n.w = snap(Math.max(minW, Math.min(1 - o.x, o.w + dx)));
+    if (mode.includes("s")) n.h = snap(Math.max(minH, Math.min(1 - o.y, o.h + dy)));
+    if (mode.includes("w")) { const nx = snap(Math.max(0, Math.min(o.x + o.w - minW, o.x + dx))); n.w = o.w + (o.x - nx); n.x = nx; }
+    return n;
+  };
+  const calc = e => {
+    const n = calc0(e);
+    if (mode === "move") {
+      let c = near(n.x, xs, R.width); if (c != null) n.x = c; else if ((c = near(n.x + n.w, xs, R.width)) != null) n.x = c - n.w;
+      c = near(n.y, ys, R.height); if (c != null) n.y = c; else if ((c = near(n.y + n.h, ys, R.height)) != null) n.y = c - n.h;
+    } else {
+      let c;
+      if (mode.includes("e") && (c = near(n.x + n.w, xs, R.width)) != null) n.w = c - n.x;
+      if (mode.includes("s") && (c = near(n.y + n.h, ys, R.height)) != null) n.h = c - n.y;
+      if (mode.includes("w") && (c = near(n.x, xs, R.width)) != null) { n.w += n.x - c; n.x = c; }
+    }
+    return n;
+  };
+  const show = n => { Object.assign(ghost.style, {display: "block", left: n.x * 100 + "%", top: n.y * 100 + "%", width: n.w * 100 + "%", height: n.h * 100 + "%"}); };
+  show(o);
+  const mv = e => { const n = calc(e); show(n); if (mode === "move") { el.style.left = n.x * 100 + "%"; el.style.top = n.y * 100 + "%"; } };
+  const up = e => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); ghost.style.display = "none";
+    Object.assign(p, calc(e)); place(p, el); save(); if (mode !== "move") renderPanel(p); };
+  document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
+}
+function tile(){
+  const n = L.length, cols = Math.ceil(Math.sqrt(n * 1.6)), rows = Math.ceil(n / cols);
+  L.forEach((p, i) => { const r = Math.floor(i / cols), c = i % cols, inRow = r === rows - 1 ? n - cols * (rows - 1) : cols;
+    Object.assign(p, {x: c / inRow, w: 1 / inRow, y: r / rows, h: 1 / rows}); });
+  save(); build();
+}
+function addPanel(type){
+  L.push({id: "p" + Date.now().toString(36), type, x: .3, y: .2, w: .32, h: .45, z: ++TOPZ, vendor: "", group: "chip", days: 30});
+  save(); build();
+}
+function popOut(p){
+  const ws = "w" + Date.now().toString(36);
+  const init = btoa(unescape(encodeURIComponent(JSON.stringify([Object.assign({}, p, {x: 0, y: 0, w: 1, h: 1, z: 1})]))));
+  const url = `/?ws=${ws}&init=${encodeURIComponent(init)}`, title = "GPU · " + TYPES[p.type].title;
+  if (IN_APP) window.webkit.messageHandlers.term.postMessage({action: "open", ws, url, title});
+  else window.open(url, ws, "popup,width=760,height=540");
+  L = L.filter(x => x !== p); save(); build();
+}
+
+function renderPanel(p){
+  const el = wsEl.querySelector(`.pn[data-id="${p.id}"] .pb`); if (!el || !D) return;
+  const top = el.scrollTop, left = el.scrollLeft; TYPES[p.type].render(p, el); el.scrollTop = top; el.scrollLeft = left;
+}
+function renderAll(){
+  for (const b of document.querySelectorAll("#bar button")) b.classList.toggle("on", G[b.dataset.k] === b.dataset.v);
+  if (!D) return;
+  for (const p of L) renderPanel(p);
+  const ok = D.sources.filter(s => s.has_key && s.last_ok && !s.stale && !s.fails).length, on = D.sources.filter(s => s.has_key).length;
+  $("health").textContent = `SOURCES ${ok}/${on} OK`;
+}
+async function load(){
+  try {
+    D = await (await fetch("/api/data")).json();
+    CHIP = Object.fromEntries(D.chips.map((c, i) => [c.name, Object.assign({}, c, {rank: i})]));
+    renderAll();
+  } catch (e) { $("health").textContent = "SERVER NOT RESPONDING"; }
+}
+
+const bc = "BroadcastChannel" in window ? new BroadcastChannel("gputerm") : null;
+function select(s, fromOther){ SEL = s; if (!fromOther) { localStorage.setItem("gputerm.sel", JSON.stringify(s)); if (bc) bc.postMessage(s); } renderAll(); }
+if (bc) bc.onmessage = e => select(e.data, true);
+window.addEventListener("storage", e => { if (e.key === "gputerm.sel" && e.newValue) select(JSON.parse(e.newValue), true); });
+try { SEL = JSON.parse(localStorage.getItem("gputerm.sel") || "null"); } catch (e) {}
+
+wsEl.addEventListener("click", ev => { const tr = ev.target.closest("tr.r"); if (tr && tr.dataset.sel) select(JSON.parse(tr.dataset.sel)); });
+$("bar").addEventListener("click", ev => { const b = ev.target.closest("button"); if (b) { G[b.dataset.k] = b.dataset.v; save(); renderAll(); } });
+$("q").addEventListener("input", e => { G.q = e.target.value; renderAll(); });
+$("tilebtn").onclick = tile;
+$("resetbtn").onclick = () => { L = defaultLayout(); save(); build(); };
+const menu = $("menu");
+$("addbtn").onclick = ev => {
+  menu.innerHTML = Object.entries(TYPES).map(([k, t]) => `<div data-t="${k}">${t.title}<small>${t.desc}</small></div>`).join("");
+  const r = ev.target.getBoundingClientRect(); menu.style.left = Math.min(r.left, innerWidth - 320) + "px"; menu.style.top = r.bottom + 2 + "px"; menu.style.display = "block"; ev.stopPropagation();
+};
+menu.onclick = ev => { const d = ev.target.closest("div[data-t]"); if (d) addPanel(d.dataset.t); menu.style.display = "none"; };
+document.addEventListener("click", () => menu.style.display = "none");
 document.addEventListener("keydown", e => {
-  if (e.target.tagName === "INPUT") { if (e.key === "Escape") { e.target.value = ""; S.q = ""; e.target.blur(); render(); } return; }
+  if (e.target.tagName === "INPUT") { if (e.key === "Escape") { e.target.value = ""; G.q = ""; e.target.blur(); renderAll(); } return; }
   if (e.key === "/") { e.preventDefault(); $("q").focus(); }
-  if (e.key === "1") { S.group = "chip"; render(); }
-  if (e.key === "2") { S.group = "company"; render(); }
 });
-window.addEventListener("resize", drawChart);
+if (SOLO) { $("top").style.display = "none"; document.title = "GPU · " + TYPES[L[0].type].title; }
 setInterval(() => { $("clock").textContent = new Date().toLocaleString([], {weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit"}); }, 1000);
-load(); setInterval(load, 30000);
+save(); build(); load(); setInterval(load, 30000);
 </script>
 </body>
 </html>

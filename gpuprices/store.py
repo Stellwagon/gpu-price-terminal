@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS quotes (
 CREATE INDEX IF NOT EXISTS quotes_src_time ON quotes(source, fetched_at);
 CREATE INDEX IF NOT EXISTS quotes_gpu_time ON quotes(gpu, fetched_at);
 CREATE INDEX IF NOT EXISTS quotes_time ON quotes(fetched_at);
+-- Daily closing price per row and per chip index (local calendar day), for 1D/1W/1M/YTD.
+CREATE TABLE IF NOT EXISTS closes (day TEXT, key TEXT, price REAL, PRIMARY KEY (day, key));
 CREATE TABLE IF NOT EXISTS source_state (
     source TEXT PRIMARY KEY,
     last_ok REAL, last_attempt REAL, next_allowed REAL,
@@ -51,13 +53,29 @@ class Store:
         )
         self.db.commit()
 
-    def latest(self) -> list[sqlite3.Row]:
-        """Most recent snapshot per source."""
+    def latest(self, before: str | None = None) -> list[sqlite3.Row]:
+        """Most recent snapshot per source (optionally as of a time)."""
+        w = "WHERE fetched_at < ?" if before else ""
         return self.db.execute(
-            """SELECT q.* FROM quotes q
-               JOIN (SELECT source, MAX(fetched_at) t FROM quotes GROUP BY source) m
-               ON q.source = m.source AND q.fetched_at = m.t"""
+            f"""SELECT q.* FROM quotes q
+               JOIN (SELECT source, MAX(fetched_at) t FROM quotes {w} GROUP BY source) m
+               ON q.source = m.source AND q.fetched_at = m.t""", (before,) if before else ()
         ).fetchall()
+
+    def first_time(self) -> str | None:
+        return self.db.execute("SELECT MIN(fetched_at) FROM quotes").fetchone()[0]
+
+    def closed_days(self) -> set:
+        return {r[0] for r in self.db.execute("SELECT DISTINCT day FROM closes")}
+
+    def save_closes(self, day: str, prices: dict) -> None:
+        self.db.executemany("INSERT OR REPLACE INTO closes VALUES (?,?,?)",
+                            [(day, k, v) for k, v in prices.items() if v is not None])
+        self.db.commit()
+
+    def closes(self, key_prefix: str = "") -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM closes WHERE key >= ? AND key < ? ORDER BY day",
+                               (key_prefix, key_prefix + "\uffff")).fetchall()
 
     def history(self, since_iso: str, gpu: str | None = None) -> list[sqlite3.Row]:
         """Every snapshot row since a time, plus each source's last snapshot before it

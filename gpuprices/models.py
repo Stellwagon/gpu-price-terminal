@@ -16,6 +16,8 @@ ON_DEMAND = "on_demand"
 SPOT = "spot"          # spot / preemptible / interruptible
 COMMUNITY = "community"
 TRADED = "traded"      # actual fills on an exchange (SF Compute)
+RESERVED_1Y = "1y"     # 1-year reserved / committed contract, no upfront, per hour
+RESERVED_3Y = "3y"     # 3-year reserved / committed contract
 
 
 @dataclass

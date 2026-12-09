@@ -62,7 +62,8 @@ def fetch_vast(state) -> FetchResult:
     return FetchResult(aggregate_offers("vast", LIVE, offers))
 
 
-# --- RunPod: already per-GPU, secure vs community ----------------------------
+# --- RunPod API (needs a key; Runpod keys need account credit, so unused) ----
+# Runpod is read from its public pricing page instead: see scraped.py.
 def fetch_runpod(state) -> FetchResult:
     key = os.environ["RUNPOD_API_KEY"]
     data = http.request("https://api.runpod.io/v2/catalog/gpus",
@@ -122,7 +123,6 @@ def fetch_tensordock(state) -> FetchResult:
 SOURCES = [
     Source("shadeform", LIVE, 15 * MIN, fetch_shadeform),
     Source("vast", LIVE, 10 * MIN, fetch_vast, key_env="VAST_API_KEY"),
-    Source("runpod", LIVE, 10 * MIN, fetch_runpod, key_env="RUNPOD_API_KEY"),
     Source("sfcompute", LIVE, 15 * MIN, fetch_sfcompute, key_env="SFCOMPUTE_TOKEN"),
     Source("tensordock", LIVE, 15 * MIN, fetch_tensordock),
 ]

@@ -11,7 +11,7 @@ The label patterns below were written from the pages' visible text on
 from __future__ import annotations
 
 from .. import http
-from ..models import LISTED, ON_DEMAND, SPOT, Quote
+from ..models import COMMUNITY, LISTED, ON_DEMAND, SPOT, Quote
 from . import DAY, FetchResult, Source, html_to_text, prices_after
 
 
@@ -73,6 +73,18 @@ SOURCES = [
         (r"HGX H100", "H100 SXM", 1, OD),
         (r"HGX A100[^|]*\|[^$]*80 ?GB", "A100 80GB", 1, OD),
         (r"HGX A100[^|]*\|[^$]*40 ?GB", "A100 40GB", 1, OD),
+    ]),
+    # Runpod: public pricing page (its API key needs paid credit). Per GPU-hour;
+    # first price is Secure Cloud, second Community Cloud where both are shown.
+    _page_source("runpod", "https://www.runpod.io/gpu-pricing", [
+        (r"\bB200\b", "B200", 1, (ON_DEMAND, COMMUNITY)),
+        (r"\bH200\b", "H200", 1, (ON_DEMAND, COMMUNITY)),
+        (r"H100 SXM", "H100 SXM", 1, (ON_DEMAND, COMMUNITY)),
+        (r"H100 PCIe", "H100 PCIe", 1, (ON_DEMAND, COMMUNITY)),
+        (r"A100 SXM", "A100 80GB", 1, (ON_DEMAND, COMMUNITY)),
+        (r"\bL40S\b", "L40S", 1, (ON_DEMAND, COMMUNITY)),
+        (r"MI300X", "MI300X", 1, (ON_DEMAND, COMMUNITY)),
+        (r"RTX 4090", "RTX 4090", 1, (ON_DEMAND, COMMUNITY)),
     ]),
     # Oracle lists a GPU price per hour per shape.
     _page_source("oracle", "https://www.oracle.com/cloud/compute/pricing/", [

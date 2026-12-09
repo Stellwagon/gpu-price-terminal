@@ -5,13 +5,16 @@ tiny 304 response. If a page parses to nothing (layout changed, or the prices
 are drawn by JavaScript), the fetcher keeps yesterday's values and flags the
 source instead of retrying.
 
-The label patterns below were written from the pages' visible text on
-2026-12-09 and must be checked on the first real run (`python -m gpuprices check`).
+Parsers were checked against the live pages on 2026-12-09.
 """
 from __future__ import annotations
 
+import json
+import re
+from typing import Callable
+
 from .. import http
-from ..models import COMMUNITY, LISTED, ON_DEMAND, SPOT, Quote
+from ..models import COMMUNITY, LISTED, ON_DEMAND, SPOT, Quote, normalize_gpu
 from . import DAY, FetchResult, Source, html_to_text, prices_after
 
 
@@ -19,23 +22,15 @@ class ParseError(Exception):
     pass
 
 
-def _page_source(name: str, url: str, rows: list[tuple]):
-    """rows: (label_regex, gpu, gpus_per_price, tiers) where tiers lists the tier
-    of each consecutive $ amount after the label, e.g. (ON_DEMAND, SPOT)."""
+def _page_source(name: str, url: str, parse: Callable[[str], list]):
+    """parse(html) -> list[Quote]. Handles conditional GET and empty-parse errors."""
 
     def fetch(state) -> FetchResult:
         try:
             r = http.request(url, etag=state["etag"], last_modified=state["last_modified"])
         except http.NotModified:
             return FetchResult([], unchanged=True)
-        text = html_to_text(r.text())
-        quotes = []
-        for label, gpu, divisor, tiers in rows:
-            prices = prices_after(text, label, max_prices=len(tiers))
-            for tier, p in zip(tiers, prices):
-                if p > 0:
-                    quotes.append(Quote(name, LISTED, gpu, tier, round(p / divisor, 4),
-                                        gpus_per_unit=divisor, raw_name=label))
+        quotes = parse(r.text())
         if not quotes:
             raise ParseError(f"{name}: no prices found; page layout may have changed")
         return FetchResult(quotes, etag=r.etag, last_modified=r.last_modified)
@@ -43,57 +38,113 @@ def _page_source(name: str, url: str, rows: list[tuple]):
     return Source(name, LISTED, DAY, fetch, scraped=True)
 
 
-OD = (ON_DEMAND,)
+def label_parser(name: str, rows: list[tuple], start: str | None = None):
+    """rows: (label_regex, gpu, gpus_per_price, tiers) where tiers lists the tier
+    of each consecutive $ amount after the label, e.g. (SPOT, ON_DEMAND).
+    start: optional regex; only page text after its first match is searched."""
+
+    def parse(html: str) -> list[Quote]:
+        text = html_to_text(html)
+        if start:
+            m = re.search(start, text, flags=re.I)
+            text = text[m.end():] if m else ""
+        quotes = []
+        for label, gpu, divisor, tiers in rows:
+            prices = prices_after(text, label, max_prices=len(tiers))
+            for tier, p in zip(tiers, prices):
+                if p > 0:
+                    quotes.append(Quote(name, LISTED, gpu, tier, round(p / divisor, 4),
+                                        gpus_per_unit=divisor, raw_name=label))
+        return quotes
+
+    return parse
+
+
+# --- CoreWeave: per-instance prices, "On-Demand Price: | $X | / Hour | Spot Price: | $Y|N/A"
+COREWEAVE_ROWS = [  # (label as shown after "NVIDIA ", gpu, GPUs per instance)
+    ("GB300 NVL72", "GB300", 4),
+    ("GB200 NVL72", "GB200", 4),
+    ("HGX B300", "B300", 8),
+    ("HGX B200", "B200", 8),
+    ("HGX H200", "H200", 8),
+    ("HGX H100", "H100 SXM", 8),
+    ("GH200", "GH200", 1),
+    ("A100", "A100 80GB", 8),
+    ("L40S", "L40S", 8),
+    ("L40", "L40", 8),
+    ("RTX PRO 6000 Blackwell Server Edition (Standard Memory)", "RTX PRO 6000", 8),
+]
+_MONEY = r"\$([\d,]+(?:\.\d+)?)"
+
+
+def parse_coreweave(html: str) -> list[Quote]:
+    text = html_to_text(html)
+    quotes = []
+    for label, gpu, n in COREWEAVE_ROWS:
+        m = re.search(r"NVIDIA " + re.escape(label) +
+                      r" \| On-Demand Price: \| ([^|]+) \| / Hour \| Spot Price: \| ([^|]+) \|", text)
+        if not m:
+            continue
+        for tier, raw in ((ON_DEMAND, m.group(1)), (SPOT, m.group(2))):
+            pm = re.fullmatch(_MONEY, raw.strip())
+            if pm:
+                quotes.append(Quote("coreweave", LISTED, gpu, tier,
+                                    round(float(pm.group(1).replace(",", "")) / n, 4),
+                                    gpus_per_unit=n, raw_name="NVIDIA " + label))
+    return quotes
+
+
+# --- Runpod: the page embeds schema.org JSON-LD with both clouds' prices -------
+def parse_runpod(html: str) -> list[Quote]:
+    quotes = []
+    for block in re.findall(r'<script[^>]*application/ld\+json[^>]*>(.*?)</script>', html, re.S):
+        try:
+            data = json.loads(block)
+        except ValueError:
+            continue
+        items = data.get("@graph", [data]) if isinstance(data, dict) else data
+        for it in items:
+            if not isinstance(it, dict) or it.get("@type") != "Product":
+                continue
+            name = re.sub(r"\s*GPU on Runpod$", "", it.get("name", ""))
+            gpu = normalize_gpu(name)
+            if not gpu:
+                continue
+            offers = it.get("offers") or {}
+            for o in offers.get("offers", [offers]):
+                tier = {"Secure Cloud": ON_DEMAND, "Community Cloud": COMMUNITY}.get(o.get("name"))
+                try:
+                    price = float(o.get("price"))
+                except (TypeError, ValueError):
+                    continue
+                if tier and price > 0 and o.get("priceCurrency", "USD") == "USD":
+                    quotes.append(Quote("runpod", LISTED, gpu, tier, price,
+                                        raw_name=name, provider="Runpod " + o["name"]))
+    return quotes
+
 
 SOURCES = [
-    # CoreWeave lists price per instance (8 GPUs; GB200 NVL72 instances hold 4).
-    _page_source("coreweave", "https://www.coreweave.com/gpu-cloud-pricing", [
-        (r"GB200 NVL72", "GB200", 4, OD),
-        (r"HGX B300", "B300", 8, OD),
-        (r"HGX B200", "B200", 8, OD),
-        (r"HGX H200", "H200", 8, OD),
-        (r"HGX H100", "H100 SXM", 8, OD),
-        (r"\bGH200", "GH200", 1, OD),
-        (r"\bA100\b", "A100 80GB", 8, OD),
-        (r"\bL40S\b", "L40S", 8, OD),
-        (r"RTX PRO 6000", "RTX PRO 6000", 8, OD),
-    ]),
-    # Nebius lists per GPU-hour: on-demand, then preemptible.
-    _page_source("nebius", "https://nebius.com/prices", [
-        (r"HGX B300", "B300", 1, (ON_DEMAND, SPOT)),
-        (r"HGX B200", "B200", 1, (ON_DEMAND, SPOT)),
-        (r"HGX H200", "H200", 1, (ON_DEMAND, SPOT)),
-        (r"HGX H100", "H100 SXM", 1, (ON_DEMAND, SPOT)),
-        (r"RTX PRO 6000", "RTX PRO 6000", 1, (ON_DEMAND, SPOT)),
-        (r"L40S", "L40S", 1, (ON_DEMAND, SPOT)),
-    ]),
-    # Lambda lists per GPU-hour.
-    _page_source("lambda", "https://lambda.com/pricing", [
-        (r"HGX B200", "B200", 1, OD),
-        (r"HGX H100", "H100 SXM", 1, OD),
-        (r"HGX A100[^|]*\|[^$]*80 ?GB", "A100 80GB", 1, OD),
-        (r"HGX A100[^|]*\|[^$]*40 ?GB", "A100 40GB", 1, OD),
-    ]),
-    # Runpod: public pricing page (its API key needs paid credit). Per GPU-hour;
-    # first price is Secure Cloud, second Community Cloud where both are shown.
-    _page_source("runpod", "https://www.runpod.io/gpu-pricing", [
-        (r"\bB200\b", "B200", 1, (ON_DEMAND, COMMUNITY)),
-        (r"\bH200\b", "H200", 1, (ON_DEMAND, COMMUNITY)),
-        (r"H100 SXM", "H100 SXM", 1, (ON_DEMAND, COMMUNITY)),
-        (r"H100 PCIe", "H100 PCIe", 1, (ON_DEMAND, COMMUNITY)),
-        (r"A100 SXM", "A100 80GB", 1, (ON_DEMAND, COMMUNITY)),
-        (r"\bL40S\b", "L40S", 1, (ON_DEMAND, COMMUNITY)),
-        (r"MI300X", "MI300X", 1, (ON_DEMAND, COMMUNITY)),
-        (r"RTX 4090", "RTX 4090", 1, (ON_DEMAND, COMMUNITY)),
-    ]),
-    # Oracle lists a GPU price per hour per shape.
-    _page_source("oracle", "https://www.oracle.com/cloud/compute/pricing/", [
-        (r"BM\.GPU\.GB200", "GB200", 1, OD),
-        (r"BM\.GPU\.B200\.8", "B200", 1, OD),
-        (r"BM\.GPU\.H200\.8", "H200", 1, OD),
-        (r"BM\.GPU\.H100\.8", "H100 SXM", 1, OD),
-        (r"BM\.GPU\.A100-v2\.8", "A100 80GB", 1, OD),
-        (r"BM\.GPU\.L40S", "L40S", 1, OD),
-        (r"BM\.GPU\.MI300X\.8", "MI300X", 1, OD),
-    ]),
+    _page_source("coreweave", "https://www.coreweave.com/pricing", parse_coreweave),
+    # Nebius lists per GPU-hour: preemptible ("from $X", the spot floor), then on-demand.
+    _page_source("nebius", "https://nebius.com/prices", label_parser("nebius", [
+        (r"NVIDIA HGX B300", "B300", 1, (SPOT, ON_DEMAND)),
+        (r"NVIDIA HGX B200", "B200", 1, (SPOT, ON_DEMAND)),
+        (r"NVIDIA HGX H200", "H200", 1, (SPOT, ON_DEMAND)),
+        (r"NVIDIA HGX H100", "H100 SXM", 1, (SPOT, ON_DEMAND)),
+        (r"NVIDIA RTX PRO 6000", "RTX PRO 6000", 1, (SPOT, ON_DEMAND)),
+        (r"NVIDIA L40S with Intel CPU", "L40S", 1, (SPOT, ON_DEMAND)),
+    ], start=r"NVIDIA GPU Instances")),
+    # Lambda lists per GPU-hour. Read the on-demand "Instances pricing" tables,
+    # not the 1-Click Clusters table above them; first match is the 8x table.
+    _page_source("lambda", "https://lambda.com/pricing", label_parser("lambda", [
+        (r"NVIDIA HGX B200 \| 180 GB", "B200", 1, (ON_DEMAND,)),
+        (r"NVIDIA HGX H100 \| 80 GB", "H100 SXM", 1, (ON_DEMAND,)),
+        (r"NVIDIA H100 PCIe \| 80 GB", "H100 PCIe", 1, (ON_DEMAND,)),
+        (r"NVIDIA HGX A100 \| 80 GB", "A100 80GB", 1, (ON_DEMAND,)),
+        (r"NVIDIA HGX A100 \| 40 GB", "A100 40GB", 1, (ON_DEMAND,)),
+        (r"NVIDIA GH200 \| 96 GB", "GH200", 1, (ON_DEMAND,)),
+    ], start=r"Instances pricing")),
+    _page_source("runpod", "https://www.runpod.io/pricing", parse_runpod),
+    # Oracle's pricing page fills prices with JavaScript; it is read from
+    # Oracle's public price-list API instead: see listed.py.
 ]

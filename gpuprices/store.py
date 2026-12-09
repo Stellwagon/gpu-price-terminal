@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .models import Quote
@@ -33,11 +34,16 @@ class Store:
 
     # --- quotes -----------------------------------------------------------
     def save_snapshot(self, source: str, quotes: list[Quote]) -> None:
-        """Append a full snapshot. History is kept for charts later."""
+        """Append a full snapshot. History is kept for charts later.
+
+        Every row of one snapshot gets the same fetched_at: latest() selects a
+        snapshot by its timestamp, and quotes built over several seconds (AWS
+        streams a large file) would otherwise be partly dropped."""
+        ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
         self.db.executemany(
             "INSERT INTO quotes VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             [(q.source, q.section, q.gpu, q.tier, q.usd_per_gpu_hr, q.gpus_per_unit,
-              q.region, q.provider, q.raw_name, q.low, q.n_offers, q.fetched_at) for q in quotes],
+              q.region, q.provider, q.raw_name, q.low, q.n_offers, ts) for q in quotes],
         )
         self.db.commit()
 

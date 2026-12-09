@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import random
+import re
 import sys
 import time
 import traceback
@@ -31,7 +32,10 @@ def load_env_file(path: Path = Path(".env")) -> None:
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
-                os.environ.setdefault(k.strip(), v.strip())
+                # Drop an inline comment ("KEY=   # hint"), else the hint becomes the value.
+                v = re.split(r"(?:^|\s)#", v, maxsplit=1)[0].strip()
+                if v:
+                    os.environ.setdefault(k.strip(), v)
 
 
 def run_source(store: Store, src, force: bool = False) -> str:

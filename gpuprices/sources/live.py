@@ -32,8 +32,10 @@ def fetch_shadeform(state) -> FetchResult:
 
 
 # --- Vast.ai: per-machine offers --------------------------------------------
-VAST_GPUS = ["H100_SXM", "H100_PCIE", "H100_NVL", "H200", "H200_NVL", "B200", "GH200_SXM",
-             "A100_SXM4", "A100_PCIE", "L40S", "L40", "RTX_PRO_6000", "RTX_5090", "RTX_4090", "MI300X"]
+# Exact gpu_name strings as the API returns them (spaces, not underscores), checked 2026-12-09.
+VAST_GPUS = ["H100 SXM", "H100 PCIE", "H100 NVL", "H200", "H200 NVL", "B200", "B300", "GB200",
+             "GH200 SXM", "A100 SXM4", "A100 PCIE", "L40S", "L40", "RTX PRO 6000 S",
+             "RTX PRO 6000 WS", "RTX PRO 6000 Max-Q", "RTX 6000Ada", "RTX 5090", "RTX 4090", "MI300X"]
 
 
 def fetch_vast(state) -> FetchResult:
@@ -105,24 +107,11 @@ def fetch_sfcompute(state) -> FetchResult:
     return FetchResult(aggregate_offers("sfcompute", LIVE, offers))
 
 
-# --- TensorDock ---------------------------------------------------------------
-def fetch_tensordock(state) -> FetchResult:
-    headers = {}
-    if os.environ.get("TENSORDOCK_API_KEY"):
-        headers["Authorization"] = f"Bearer {os.environ['TENSORDOCK_API_KEY']}"
-    data = http.request("https://dashboard.tensordock.com/api/v2/hostnodes", headers=headers).json()
-    nodes = data.get("data", {}).get("hostnodes", data.get("hostnodes", []))
-    offers = []
-    for node in nodes:
-        for g in node.get("gpus", []) or node.get("available_resources", {}).get("gpus", []):
-            if g.get("price_per_hr"):
-                offers.append((g.get("v0Name") or g.get("name", ""), ON_DEMAND, float(g["price_per_hr"]), None))
-    return FetchResult(aggregate_offers("tensordock", LIVE, offers))
+# --- TensorDock: API shut down (HTTP 410, "TensorDock is now Lightning AI"). Removed.
 
 
 SOURCES = [
     Source("shadeform", LIVE, 15 * MIN, fetch_shadeform),
     Source("vast", LIVE, 10 * MIN, fetch_vast, key_env="VAST_API_KEY"),
     Source("sfcompute", LIVE, 15 * MIN, fetch_sfcompute, key_env="SFCOMPUTE_TOKEN"),
-    Source("tensordock", LIVE, 15 * MIN, fetch_tensordock),
 ]

@@ -73,5 +73,52 @@ class StoreTest(unittest.TestCase):
             self.assertEqual(s.state("x")["fail_count"], 1)
 
 
+class ParserTest(unittest.TestCase):
+    def test_coreweave(self):
+        from gpuprices.sources.scraped import parse_coreweave
+        html = ("<div>NVIDIA HGX H100</div><div>On-Demand Price:</div><div>$64.56</div><div>/ Hour</div>"
+                "<div>Spot Price:</div><div>$22.24</div><div>/ Hour</div>"
+                "<div>NVIDIA GB200 NVL72</div><div>On-Demand Price:</div><div>$55.08</div><div>/ Hour</div>"
+                "<div>Spot Price:</div><div>N/A</div><div>/ Hour</div><div>$13.77</div>")
+        got = {(q.gpu, q.tier): q.usd_per_gpu_hr for q in parse_coreweave(html)}
+        self.assertEqual(got, {("H100 SXM", "on_demand"): 8.07, ("H100 SXM", "spot"): 2.78,
+                               ("GB200", "on_demand"): 13.77})
+
+    def test_runpod_jsonld(self):
+        from gpuprices.sources.scraped import parse_runpod
+        html = ('<script type="application/ld+json">{"@graph": [{"@type": "Product", '
+                '"name": "H100 SXM GPU on Runpod", "offers": {"offers": ['
+                '{"name": "Community Cloud", "price": "2.69", "priceCurrency": "USD"}, '
+                '{"name": "Secure Cloud", "price": "4.39", "priceCurrency": "USD"}]}}]}</script>')
+        got = {(q.gpu, q.tier): q.usd_per_gpu_hr for q in parse_runpod(html)}
+        self.assertEqual(got, {("H100 SXM", "community"): 2.69, ("H100 SXM", "on_demand"): 4.39})
+
+    def test_oracle(self):
+        from gpuprices.sources.listed import parse_oracle
+        data = {"items": [
+            {"partNumber": "B98415", "displayName": "Compute - GPU - H100", "metricName": "GPU Per Hour",
+             "currencyCodeLocalizations": [{"currencyCode": "USD",
+                                            "prices": [{"model": "PAY_AS_YOU_GO", "value": 10}]}]},
+            {"partNumber": "B111824", "displayName": "NVIDIA AI Enterprise - H100", "metricName": "GPU Per Hour",
+             "currencyCodeLocalizations": [{"currencyCode": "USD",
+                                            "prices": [{"model": "PAY_AS_YOU_GO", "value": 2.5}]}]}]}
+        q = parse_oracle(data)
+        self.assertEqual([(x.gpu, x.usd_per_gpu_hr) for x in q], [("H100 SXM", 10.0)])
+
+
+class EnvTest(unittest.TestCase):
+    def test_inline_comment_is_not_a_value(self):
+        from pathlib import Path
+        from gpuprices.__main__ import load_env_file
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / ".env"
+            p.write_text("GPT_TEST_EMPTY=     # a hint\nGPT_TEST_SET=abc  # note\n")
+            os.environ.pop("GPT_TEST_EMPTY", None)
+            os.environ.pop("GPT_TEST_SET", None)
+            load_env_file(p)
+            self.assertNotIn("GPT_TEST_EMPTY", os.environ)
+            self.assertEqual(os.environ.pop("GPT_TEST_SET"), "abc")
+
+
 if __name__ == "__main__":
     unittest.main()

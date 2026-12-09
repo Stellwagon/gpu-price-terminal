@@ -129,8 +129,57 @@ def fetch_gcp(state) -> FetchResult:
     return FetchResult(quotes)
 
 
+# --- Oracle Cloud price list API (no auth) -------------------------------------
+# Oracle's pricing page fills its prices in with JavaScript from this public API.
+# Prices are already per GPU-hour. Part numbers are the ones the page uses.
+ORACLE_URL = "https://apexapps.oracle.com/pls/apex/cetools/api/v1/products/?currencyCode=USD"
+ORACLE_PARTS = {
+    "B112140": "GB300",        # BM.GPU.GB300.4
+    "B110979": "GB200",        # BM.GPU.GB200.4
+    "B112237": "B300",
+    "B110978": "B200",         # BM.GPU.B200.8
+    "B110519": "H200",         # BM.GPU.H200.8
+    "B98415": "H100 SXM",      # BM.GPU.H100.8
+    "B95907": "A100 80GB",     # BM.GPU.A100-v2.8
+    "B92740": "A100 40GB",     # BM.GPU4.8
+    "B109479": "L40S",         # BM.GPU.L40S-NC.4
+    "B112613": "RTX PRO 6000",
+    "B109485": "MI300X",       # BM.GPU.MI300X.8
+    "B111758": "MI355X",       # BM.GPU.MI355X.8
+}
+
+
+def parse_oracle(data: dict) -> list[Quote]:
+    quotes = []
+    for it in data.get("items", []):
+        gpu = ORACLE_PARTS.get(it.get("partNumber"))
+        if not gpu or not it.get("metricName", "").startswith("GPU Per Hour"):
+            continue
+        for loc in it.get("currencyCodeLocalizations", []):
+            if loc.get("currencyCode") != "USD":
+                continue
+            for p in loc.get("prices", []):
+                if p.get("model") == "PAY_AS_YOU_GO" and p.get("value"):
+                    quotes.append(Quote("oracle", LISTED, gpu, ON_DEMAND, round(float(p["value"]), 4),
+                                        raw_name=f"{it['partNumber']} {it.get('displayName', '')}"))
+    return quotes
+
+
+def fetch_oracle(state) -> FetchResult:
+    data = http.request(ORACLE_URL).json()
+    # lastUpdated changes only when Oracle edits its price list.
+    version = data.get("lastUpdated")
+    if version and state["etag"] == version:
+        return FetchResult([], unchanged=True)
+    quotes = parse_oracle(data)
+    if not quotes:
+        raise ValueError("oracle: no GPU part numbers found in price list")
+    return FetchResult(quotes, etag=version)
+
+
 SOURCES = [
     Source("azure", LISTED, DAY, fetch_azure),
     Source("aws", LISTED, DAY, fetch_aws),
     Source("gcp", LISTED, DAY, fetch_gcp, key_env="GCP_API_KEY"),
+    Source("oracle", LISTED, DAY, fetch_oracle),
 ]

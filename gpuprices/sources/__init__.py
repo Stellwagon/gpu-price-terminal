@@ -38,23 +38,24 @@ class FetchResult:
 
 
 def aggregate_offers(source: str, section: str, offers: list[tuple[str, str, float, str]]) -> list[Quote]:
-    """offers: (raw_name, tier, usd_per_gpu_hr, provider). Returns median/low/count per (gpu, tier, provider)."""
+    """offers: (raw_name, tier, usd_per_gpu_hr, provider[, gpus_per_instance]).
+    Returns median/low/count per (gpu, tier, provider, instance size): 1x and 8x stay apart."""
     groups: dict[tuple, list[float]] = defaultdict(list)
     raw: dict[tuple, str] = {}
-    for raw_name, tier, price, provider in offers:
+    for raw_name, tier, price, provider, *size in offers:
         gpu = normalize_gpu(raw_name)
         if gpu is None or price is None or price <= 0:
             continue
-        k = (gpu, tier, provider)
+        k = (gpu, tier, provider, int(size[0]) if size and size[0] else 1)
         groups[k].append(price)
         raw.setdefault(k, raw_name)
     out = []
-    for (gpu, tier, provider), prices in groups.items():
+    for (gpu, tier, provider, n), prices in groups.items():
         out.append(Quote(
-            source=source, section=section, gpu=gpu, tier=tier,
+            source=source, section=section, gpu=gpu, tier=tier, gpus_per_unit=n,
             usd_per_gpu_hr=round(statistics.median(prices), 4),
             low=round(min(prices), 4), n_offers=len(prices),
-            provider=provider, raw_name=raw[(gpu, tier, provider)],
+            provider=provider, raw_name=raw[(gpu, tier, provider, n)],
         ))
     return out
 

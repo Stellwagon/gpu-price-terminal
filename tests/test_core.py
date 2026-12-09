@@ -122,3 +122,34 @@ class EnvTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPhase3(unittest.TestCase):
+    def test_sizes_kept_apart(self):
+        from gpuprices.sources import aggregate_offers
+        qs = aggregate_offers("vast", "live", [("H100 SXM", "on_demand", 2.0, None, 1),
+                                               ("H100 SXM", "on_demand", 3.0, None, 8),
+                                               ("H100 SXM", "on_demand", 2.2, None, 1)])
+        self.assertEqual(sorted((q.gpus_per_unit, q.n_offers) for q in qs), [(1, 2), (8, 1)])
+
+    def test_new_chips(self):
+        from gpuprices.models import normalize_gpu
+        for raw, want in [("trn1.32xlarge", "Trainium"), ("inf2.48xlarge", "Inferentia2"),
+                          ("Gaudi 3", "Gaudi 3"), ("Trillium", "TPU v6e Trillium"), ("MI355X", "MI355X")]:
+            self.assertEqual(normalize_gpu(raw), want)
+
+    def test_gcp_tpu(self):
+        from gpuprices.sources.scraped import parse_gcp_tpu
+        html = ("<p>Cloud TPU Version</p><p>(per chip-hour)</p><p>Ironwood</p><p>us-central1</p><p>Iowa</p>"
+                "<p>$12.00</p><p>TPU v5e</p><p>us-central1</p><p>Iowa</p><p>$1.20</p>")
+        got = {q.gpu: q.usd_per_gpu_hr for q in parse_gcp_tpu(html)}
+        self.assertEqual(got, {"TPU v7 Ironwood": 12.0, "TPU v5e": 1.2})
+
+    def test_history_buckets(self):
+        from gpuprices.app import bucketed
+        rows = [{"section": "live", "gpu": "B200", "source": "vast", "provider": None, "tier": "on_demand",
+                 "gpus_per_unit": 8, "fetched_at": "2026-01-01T00:10:00+00:00", "usd_per_gpu_hr": 5.0}]
+        from datetime import datetime
+        t0 = datetime.fromisoformat("2026-01-01T00:00:00+00:00").timestamp()
+        out = bucketed(rows, t0, 3600, t0 + 3 * 3600)
+        self.assertEqual(list(out.values())[0], [5.0, 5.0, 5.0, 5.0])

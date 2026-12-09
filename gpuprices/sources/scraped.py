@@ -39,7 +39,7 @@ def _page_source(name: str, url: str, parse: Callable[[str], list]):
 
 
 def label_parser(name: str, rows: list[tuple], start: str | None = None):
-    """rows: (label_regex, gpu, gpus_per_price, tiers) where tiers lists the tier
+    """rows: (label_regex, gpu, gpus_per_price, tiers[, gpus_per_instance]) where tiers lists the tier
     of each consecutive $ amount after the label, e.g. (SPOT, ON_DEMAND).
     start: optional regex; only page text after its first match is searched."""
 
@@ -49,12 +49,12 @@ def label_parser(name: str, rows: list[tuple], start: str | None = None):
             m = re.search(start, text, flags=re.I)
             text = text[m.end():] if m else ""
         quotes = []
-        for label, gpu, divisor, tiers in rows:
+        for label, gpu, divisor, tiers, *size in rows:
             prices = prices_after(text, label, max_prices=len(tiers))
             for tier, p in zip(tiers, prices):
                 if p > 0:
                     quotes.append(Quote(name, LISTED, gpu, tier, round(p / divisor, 4),
-                                        gpus_per_unit=divisor, raw_name=label))
+                                        gpus_per_unit=size[0] if size else divisor, raw_name=label))
         return quotes
 
     return parse
@@ -123,28 +123,48 @@ def parse_runpod(html: str) -> list[Quote]:
     return quotes
 
 
+# --- Google Cloud TPU: static HTML table, per chip-hour, on-demand column first ----
+# Row shape: "Ironwood | us-central1 | Iowa | $12.00 | ..." (first region listed per version).
+TPU_LABELS = {"Ironwood": "TPU v7 Ironwood", "Trillium": "TPU v6e Trillium",
+              "TPU v5p": "TPU v5p", "TPU v5e": "TPU v5e"}
+
+
+def parse_gcp_tpu(html: str) -> list[Quote]:
+    text = html_to_text(html)
+    m = re.search(r"\(per chip-hour\)", text)
+    text = text[m.end():] if m else text
+    quotes = []
+    for label, gpu in TPU_LABELS.items():
+        r = re.search(re.escape(label) + r" \| ([a-z]+-[a-z]+\d+) \| [^|]+ \| \$([\d.]+)", text)
+        if r and 0 < float(r.group(2)) < 100:   # sanity: hourly, not the monthly table
+            quotes.append(Quote("gcp-tpu", LISTED, gpu, ON_DEMAND, float(r.group(2)), gpus_per_unit=0,
+                                region=r.group(1), raw_name=label + " (per chip-hour)"))
+    return quotes
+
+
 SOURCES = [
     _page_source("coreweave", "https://www.coreweave.com/pricing", parse_coreweave),
-    # Nebius lists per GPU-hour: preemptible ("from $X", the spot floor), then on-demand.
+    # Nebius lists per GPU-hour (instance size not shown, so stored as 0 = per GPU): preemptible ("from $X", the spot floor), then on-demand.
     _page_source("nebius", "https://nebius.com/prices", label_parser("nebius", [
-        (r"NVIDIA HGX B300", "B300", 1, (SPOT, ON_DEMAND)),
-        (r"NVIDIA HGX B200", "B200", 1, (SPOT, ON_DEMAND)),
-        (r"NVIDIA HGX H200", "H200", 1, (SPOT, ON_DEMAND)),
-        (r"NVIDIA HGX H100", "H100 SXM", 1, (SPOT, ON_DEMAND)),
-        (r"NVIDIA RTX PRO 6000", "RTX PRO 6000", 1, (SPOT, ON_DEMAND)),
-        (r"NVIDIA L40S with Intel CPU", "L40S", 1, (SPOT, ON_DEMAND)),
+        (r"NVIDIA HGX B300", "B300", 1, (SPOT, ON_DEMAND), 0),
+        (r"NVIDIA HGX B200", "B200", 1, (SPOT, ON_DEMAND), 0),
+        (r"NVIDIA HGX H200", "H200", 1, (SPOT, ON_DEMAND), 0),
+        (r"NVIDIA HGX H100", "H100 SXM", 1, (SPOT, ON_DEMAND), 0),
+        (r"NVIDIA RTX PRO 6000", "RTX PRO 6000", 1, (SPOT, ON_DEMAND), 0),
+        (r"NVIDIA L40S with Intel CPU", "L40S", 1, (SPOT, ON_DEMAND), 0),
     ], start=r"NVIDIA GPU Instances")),
     # Lambda lists per GPU-hour. Read the on-demand "Instances pricing" tables,
     # not the 1-Click Clusters table above them; first match is the 8x table.
     _page_source("lambda", "https://lambda.com/pricing", label_parser("lambda", [
-        (r"NVIDIA HGX B200 \| 180 GB", "B200", 1, (ON_DEMAND,)),
-        (r"NVIDIA HGX H100 \| 80 GB", "H100 SXM", 1, (ON_DEMAND,)),
-        (r"NVIDIA H100 PCIe \| 80 GB", "H100 PCIe", 1, (ON_DEMAND,)),
-        (r"NVIDIA HGX A100 \| 80 GB", "A100 80GB", 1, (ON_DEMAND,)),
-        (r"NVIDIA HGX A100 \| 40 GB", "A100 40GB", 1, (ON_DEMAND,)),
-        (r"NVIDIA GH200 \| 96 GB", "GH200", 1, (ON_DEMAND,)),
+        (r"NVIDIA HGX B200 \| 180 GB", "B200", 1, (ON_DEMAND,), 8),
+        (r"NVIDIA HGX H100 \| 80 GB", "H100 SXM", 1, (ON_DEMAND,), 8),
+        (r"NVIDIA H100 PCIe \| 80 GB", "H100 PCIe", 1, (ON_DEMAND,), 1),
+        (r"NVIDIA HGX A100 \| 80 GB", "A100 80GB", 1, (ON_DEMAND,), 8),
+        (r"NVIDIA HGX A100 \| 40 GB", "A100 40GB", 1, (ON_DEMAND,), 8),
+        (r"NVIDIA GH200 \| 96 GB", "GH200", 1, (ON_DEMAND,), 1),
     ], start=r"Instances pricing")),
     _page_source("runpod", "https://www.runpod.io/pricing", parse_runpod),
+    _page_source("gcp-tpu", "https://cloud.google.com/tpu/pricing", parse_gcp_tpu),
     # Oracle's pricing page fills prices with JavaScript; it is read from
     # Oracle's public price-list API instead: see listed.py.
 ]

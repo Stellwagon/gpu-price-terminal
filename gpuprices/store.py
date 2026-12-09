@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS quotes (
     low REAL, n_offers INTEGER, fetched_at TEXT
 );
 CREATE INDEX IF NOT EXISTS quotes_src_time ON quotes(source, fetched_at);
+CREATE INDEX IF NOT EXISTS quotes_gpu_time ON quotes(gpu, fetched_at);
+CREATE INDEX IF NOT EXISTS quotes_time ON quotes(fetched_at);
 CREATE TABLE IF NOT EXISTS source_state (
     source TEXT PRIMARY KEY,
     last_ok REAL, last_attempt REAL, next_allowed REAL,
@@ -28,7 +30,9 @@ CREATE TABLE IF NOT EXISTS source_state (
 class Store:
     def __init__(self, path: str | Path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(path)
+        # timeout: the fetcher thread and the UI server share the file.
+        self.db = sqlite3.connect(path, timeout=30)
+        self.db.execute("PRAGMA journal_mode=WAL")
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
 
@@ -54,6 +58,29 @@ class Store:
                JOIN (SELECT source, MAX(fetched_at) t FROM quotes GROUP BY source) m
                ON q.source = m.source AND q.fetched_at = m.t"""
         ).fetchall()
+
+    def history(self, since_iso: str, gpu: str | None = None) -> list[sqlite3.Row]:
+        """Every snapshot row since a time, plus each source's last snapshot before it
+        (listed prices only get a new row when they change, so that row is the
+        starting value of the window). Ordered oldest first."""
+        g = " AND gpu = ?" if gpu else ""
+        args = (since_iso, gpu) if gpu else (since_iso,)
+        before = self.db.execute(
+            f"""SELECT q.* FROM quotes q
+                JOIN (SELECT source, MAX(fetched_at) t FROM quotes WHERE fetched_at < ? GROUP BY source) m
+                ON q.source = m.source AND q.fetched_at = m.t WHERE 1=1{g}""", args).fetchall()
+        after = self.db.execute(
+            f"SELECT * FROM quotes WHERE fetched_at >= ?{g} ORDER BY fetched_at", args).fetchall()
+        return list(before) + list(after)
+
+    def version(self) -> tuple:
+        """Changes whenever a snapshot or source state is written."""
+        a = self.db.execute("SELECT MAX(rowid) FROM quotes").fetchone()[0]
+        b = self.db.execute("SELECT MAX(last_attempt) FROM source_state").fetchone()[0]
+        return (a, b)
+
+    def all_states(self) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM source_state").fetchall()
 
     # --- per-source scheduling state --------------------------------------
     def state(self, source: str) -> sqlite3.Row:

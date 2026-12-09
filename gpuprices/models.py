@@ -58,10 +58,73 @@ _PATTERNS: list[tuple[str, str]] = [
     (r"mi355", "MI355X"),
     (r"mi325", "MI325X"),
     (r"mi300", "MI300X"),
+    (r"ironwood|tpu\s*v?7", "TPU v7 Ironwood"),
+    (r"trillium|tpu\s*v6", "TPU v6e Trillium"),
+    (r"tpu\s*v5p", "TPU v5p"),
+    (r"tpu\s*v5\s*(e|lite)", "TPU v5e"),
+    (r"trainium\s*3|\btrn3\b", "Trainium3"),
+    (r"trainium\s*2|\btrn2\b", "Trainium2"),
+    (r"trainium|\btrn1", "Trainium"),
+    (r"inferentia\s*2|\binf2\b", "Inferentia2"),
+    (r"gaudi\s*3", "Gaudi 3"),
+    (r"gaudi\s*2", "Gaudi 2"),
+    (r"gaudi|\bdl1\b", "Gaudi"),
     (r"v100", "V100"),
 ]
 
-TRACKED = [canon for _, canon in _PATTERNS]
+# Chip catalog in display order: vendor, then relevance (flagship / current gen first).
+# (canonical name, vendor, generation)
+CHIPS: list[tuple[str, str, str]] = [
+    ("GB300", "NVIDIA", "Blackwell Ultra"),
+    ("B300", "NVIDIA", "Blackwell Ultra"),
+    ("GB200", "NVIDIA", "Blackwell"),
+    ("B200", "NVIDIA", "Blackwell"),
+    ("H200", "NVIDIA", "Hopper"),
+    ("GH200", "NVIDIA", "Hopper"),
+    ("H100 SXM", "NVIDIA", "Hopper"),
+    ("H100 NVL", "NVIDIA", "Hopper"),
+    ("H100 PCIe", "NVIDIA", "Hopper"),
+    ("RTX PRO 6000", "NVIDIA", "Blackwell"),
+    ("A100 80GB", "NVIDIA", "Ampere"),
+    ("A100 80GB PCIe", "NVIDIA", "Ampere"),
+    ("A100 40GB", "NVIDIA", "Ampere"),
+    ("L40S", "NVIDIA", "Ada"),
+    ("L40", "NVIDIA", "Ada"),
+    ("RTX 6000 Ada", "NVIDIA", "Ada"),
+    ("L4", "NVIDIA", "Ada"),
+    ("RTX 5090", "NVIDIA", "Blackwell (consumer)"),
+    ("RTX 4090", "NVIDIA", "Ada (consumer)"),
+    ("V100", "NVIDIA", "Volta"),
+    ("MI355X", "AMD", "CDNA 4"),
+    ("MI325X", "AMD", "CDNA 3"),
+    ("MI300X", "AMD", "CDNA 3"),
+    ("TPU v7 Ironwood", "Google", "TPU"),
+    ("TPU v6e Trillium", "Google", "TPU"),
+    ("TPU v5p", "Google", "TPU"),
+    ("TPU v5e", "Google", "TPU"),
+    ("Trainium3", "AWS", "Trainium"),
+    ("Trainium2", "AWS", "Trainium"),
+    ("Trainium", "AWS", "Trainium"),
+    ("Inferentia2", "AWS", "Inferentia"),
+    ("Gaudi 3", "Intel", "Gaudi"),
+    ("Gaudi 2", "Intel", "Gaudi"),
+    ("Gaudi", "Intel", "Gaudi"),
+]
+
+# AI chips with no public per-hour rental price (sold per token, internal-only, or quote-only).
+UNPRICED: list[tuple[str, str, str]] = [
+    ("Rubin / Vera Rubin", "NVIDIA", "next gen, not yet rentable"),
+    ("MI400 series", "AMD", "next gen, not yet rentable"),
+    ("Groq LPU", "Groq", "sold per token only"),
+    ("Cerebras WSE-3", "Cerebras", "sold per token only"),
+    ("SambaNova SN40L", "SambaNova", "sold per token only"),
+    ("Maia 100 / 200", "Microsoft", "internal to Azure services"),
+    ("MTIA", "Meta", "internal only"),
+    ("Trainium2 / Trainium3", "AWS", "capacity blocks and quotes, no on-demand list price yet"),
+    ("Gaudi 3", "Intel", "IBM Cloud / Intel Tiber quotes; no public hourly list"),
+]
+
+TRACKED = [canon for canon, _, _ in CHIPS]
 
 
 def normalize_gpu(name: str) -> str | None:

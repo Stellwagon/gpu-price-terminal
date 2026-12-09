@@ -21,6 +21,8 @@ AZURE_SKUS = {  # armSkuName -> (gpu, gpus per VM)
     "Standard_ND96isr_MI300X_v5": ("MI300X", 8),
     "Standard_ND128isr_NDR_GB200_v6": ("GB200", 4),
     "Standard_NC40ads_H100_v5": ("H100 NVL", 1),
+    "Standard_NC80adis_H100_v5": ("H100 NVL", 2),
+    "Standard_ND128isr_GB300_v6": ("GB300", 4),
 }
 
 
@@ -56,7 +58,16 @@ AWS_TYPES = {
     "p6-b200.48xlarge": ("B200", 8),
     "p4de.24xlarge": ("A100 80GB", 8),
     "p4d.24xlarge": ("A100 40GB", 8),
+    "p6-b300.48xlarge": ("B300", 8),
+    "p5.4xlarge": ("H100 SXM", 1),
     "g6e.xlarge": ("L40S", 1),
+    "g6e.48xlarge": ("L40S", 8),
+    "trn2.48xlarge": ("Trainium2", 16),
+    "trn1.32xlarge": ("Trainium", 16),
+    "trn1.2xlarge": ("Trainium", 1),
+    "inf2.48xlarge": ("Inferentia2", 12),
+    "inf2.xlarge": ("Inferentia2", 1),
+    "dl1.24xlarge": ("Gaudi", 8),
 }
 AWS_BASE = "https://pricing.us-east-1.amazonaws.com"
 
@@ -121,7 +132,7 @@ def fetch_gcp(state) -> FetchResult:
             tier = SPOT if ("Spot" in desc or "Preemptible" in desc) else ON_DEMAND
             if price > 0:
                 # GPU-only price; the VM (vCPU/RAM) is billed separately on GCP.
-                quotes.append(Quote("gcp", LISTED, gpu, tier, round(price, 4),
+                quotes.append(Quote("gcp", LISTED, gpu, tier, round(price, 4), gpus_per_unit=0,
                                     region=GCP_REGION, raw_name=desc + " (GPU only)"))
         token = data.get("nextPageToken")
         if not token:
@@ -160,8 +171,9 @@ def parse_oracle(data: dict) -> list[Quote]:
                 continue
             for p in loc.get("prices", []):
                 if p.get("model") == "PAY_AS_YOU_GO" and p.get("value"):
+                    size = 4 if gpu in ("GB200", "GB300", "L40S") else 8   # bare-metal shape
                     quotes.append(Quote("oracle", LISTED, gpu, ON_DEMAND, round(float(p["value"]), 4),
-                                        raw_name=f"{it['partNumber']} {it.get('displayName', '')}"))
+                                        gpus_per_unit=size, raw_name=f"{it['partNumber']} {it.get('displayName', '')}"))
     return quotes
 
 

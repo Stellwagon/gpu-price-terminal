@@ -27,7 +27,7 @@ def fetch_shadeform(state) -> FetchResult:
                    for av in it.get("availability", [])):
             continue
         usd = (it.get("hourly_price") or 0) / 100
-        offers.append((cfg.get("gpu_type", ""), ON_DEMAND, usd / n, it.get("cloud")))
+        offers.append((cfg.get("gpu_type", ""), ON_DEMAND, usd / n, it.get("cloud"), n))
     return FetchResult(aggregate_offers("shadeform", LIVE, offers))
 
 
@@ -35,7 +35,8 @@ def fetch_shadeform(state) -> FetchResult:
 # Exact gpu_name strings as the API returns them (spaces, not underscores), checked 2026-12-09.
 VAST_GPUS = ["H100 SXM", "H100 PCIE", "H100 NVL", "H200", "H200 NVL", "B200", "B300", "GB200",
              "GH200 SXM", "A100 SXM4", "A100 PCIE", "L40S", "L40", "RTX PRO 6000 S",
-             "RTX PRO 6000 WS", "RTX PRO 6000 Max-Q", "RTX 6000Ada", "RTX 5090", "RTX 4090", "MI300X"]
+             "RTX PRO 6000 WS", "RTX PRO 6000 Max-Q", "RTX 6000Ada", "RTX 5090", "RTX 4090", "MI300X",
+             "MI325X", "MI355X", "GB300", "L4"]
 
 
 def fetch_vast(state) -> FetchResult:
@@ -59,7 +60,7 @@ def fetch_vast(state) -> FetchResult:
             n = o.get("num_gpus") or 0
             price = o.get("min_bid") if kind == "bid" else o.get("dph_total")
             if n and price:
-                offers.append((o.get("gpu_name", ""), tier, price / n, None))
+                offers.append((o.get("gpu_name", ""), tier, price / n, None, n))
         time.sleep(2)  # space the two calls
     return FetchResult(aggregate_offers("vast", LIVE, offers))
 
@@ -102,7 +103,7 @@ def fetch_sfcompute(state) -> FetchResult:
         for f in data.get("data", data.get("fills", [])):
             p = f.get("dollars_per_node_hour")
             if p:
-                offers.append((accel, TRADED, float(p) / 8, None))
+                offers.append((accel, TRADED, float(p) / 8, None, 8))
         time.sleep(2)
     return FetchResult(aggregate_offers("sfcompute", LIVE, offers))
 

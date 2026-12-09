@@ -48,6 +48,8 @@ input{font:inherit;background:#111;color:var(--txt);border:1px solid var(--line2
 @container (max-width:520px){.t-index :is(th,td):is(:nth-child(6),:nth-child(7),:nth-child(8),:nth-child(9),:nth-child(10)){display:none}}
 @container (max-width:340px){.t-index :is(th,td):nth-child(5){display:none}}
 @container (max-width:280px){.t-index :is(th,td):nth-child(4){display:none}}
+@container (max-width:470px){.t-spreads_co :is(th,td):is(:nth-child(7),:nth-child(8)){display:none}}
+@container (max-width:380px){.t-spreads_co :is(th,td):is(:nth-child(3),:nth-child(5)){display:none}}
 @container (max-width:600px){.t-quotes :is(th,td):is(:nth-child(8),:nth-child(9)),.t-spreads :is(th,td):is(:nth-child(9),:nth-child(10)){display:none}}
 @container (max-width:470px){.t-quotes :is(th,td):nth-child(7),.t-spreads :is(th,td):is(:nth-child(7),:nth-child(8)),.t-sources :is(th,td):is(:nth-child(2),:nth-child(4)){display:none}}
 @container (max-width:380px){.t-quotes :is(th,td):nth-child(6),.t-spreads :is(th,td):is(:nth-child(5),:nth-child(6)){display:none}}
@@ -142,7 +144,10 @@ function quotesFor(p, section){
     && (!G.term || r.tier === G.term) && nodeOk(r.n) && matchQ(r.gpu + " " + r.company + " " + r.ticker + " " + CHIP[r.gpu].vendor));
 }
 function idx(section, gpu){ return D.index.find(i => i.section === section && i.gpu === gpu); }
-function isSel(kind, a, b){ return SEL && SEL.kind === kind && (kind === "index" ? SEL.gpu === a && SEL.section === b : SEL.key === a); }
+function isSel(kind, a, b){ return SEL && SEL.kind === kind && (kind === "index" ? SEL.gpu === a && SEL.section === b : kind === "spread" ? SEL.company === a && SEL.gpu === b : SEL.key === a); }
+function pts(v){ if (v == null) return dash; if (Math.abs(v) < 0.005) return '<span class="d">0.0pt</span>';
+  return `<span class="${v > 0 ? "up" : "dn"}">${v > 0 ? "+" : ""}${v.toFixed(1)}pt</span>`; }
+function sprTxt(v){ if (v == null) return dash; return `<span class="${v > 0.005 ? "up" : v < -0.005 ? "dn" : "d"}">${v > 0 ? "+" : ""}${v.toFixed(1)}%</span>`; }
 const selAttr = o => `data-sel="${esc(JSON.stringify(o))}"`;
 
 function bySections(items, keyFn, headFn, rowFn, ncol){
@@ -205,6 +210,25 @@ function renderSpreads(p, el){
   }, 10) + "</tbody></table>";
 }
 
+const SPR_TIP = "SPREAD = the company's on-demand list price vs the LIVE market index for that chip (median of marketplace prices). +40% means it charges 40% more than the open market: pricing power. VS PEERS = vs the median list price of all listed clouds. Moves are in percentage points (pt) vs the daily close.";
+function renderCoSpreads(p, el){
+  const all = (D.spreads || []).filter(r => (!p.company || r.company === p.company) && (r.gpu === "ALL" || (CHIP[r.gpu] && (!p.vendor || CHIP[r.gpu].vendor === p.vendor)))
+    && matchQ(r.company + " " + r.ticker + " " + r.gpu));
+  if (!all.length) { el.innerHTML = '<div class="empty">No company spreads yet. They need both a live market index and a listed price for the same chip.</div>'; return; }
+  const gr = {NEOCLOUDS: 0, HYPERSCALERS: 1};
+  all.sort((a, b) => gr[a.group] - gr[b.group] || a.company.localeCompare(b.company) || (a.gpu === "ALL" ? -1 : b.gpu === "ALL" ? 1 : CHIP[a.gpu].rank - CHIP[b.gpu].rank));
+  const cols = `<th class="l">CHIP</th><th title="Company's on-demand list price">PRICE</th><th title="Live market index for the chip">MKT IDX</th><th title="${SPR_TIP}">SPREAD</th><th title="${SPR_TIP}">VS PEERS</th><th>Δ1D</th><th>Δ1W</th><th>Δ1M</th>`;
+  el.innerHTML = `<table><thead><tr>${cols}</tr></thead><tbody>` + bySections(all, r => r.company, (k, n) => {
+    const r = all.find(x => x.company === k);
+    return `${esc(k)}${r.ticker ? " <span>" + r.ticker + "</span>" : ""} <span>· ${r.group === "NEOCLOUDS" ? "NEOCLOUD" : "HYPERSCALER"}</span>`;
+  }, r => {
+    const isAll = r.gpu === "ALL";
+    return `<tr class="r${isSel("spread", r.company, r.gpu) ? " sel" : ""}" ${selAttr({kind: "spread", company: r.company, gpu: r.gpu})}>`
+      + `<td class="l tk">${isAll ? `<b>ALL CHIPS</b> <span class="d">median of ${r.nchips}</span>` : esc(r.gpu)}</td><td>${isAll ? "" : money(r.price)}</td><td class="d">${isAll ? "" : money(r.mkt) || dash}</td>`
+      + `<td class="px">${sprTxt(r.spr)}</td><td>${isAll ? "" : sprTxt(r.peers)}</td><td>${pts(r.d1)}</td><td>${pts(r.w1)}</td><td>${pts(r.m1)}</td></tr>`;
+  }, 8) + "</tbody></table>";
+}
+
 function renderSources(p, el){
   const now = D.now;
   let h = `<table><thead><tr><th class="l">SOURCE</th><th class="l">SECTION</th><th>LAST OK</th><th>EVERY</th><th class="l">STATUS</th></tr></thead><tbody>`;
@@ -231,7 +255,7 @@ async function renderChart(p, el){
   const days = p.days || 30;
   const sig = JSON.stringify([SEL, days, D.now]);
   if (!CH[p.id] || CH[p.id].sig !== sig) {
-    const u = `/api/history?gpu=${encodeURIComponent(SEL.gpu)}&section=${SEL.section}&days=${days}` + (SEL.kind === "quote" ? "&key=" + encodeURIComponent(SEL.key) : "");
+    const u = SEL.kind === "spread" ? `/api/spread_history?gpu=${encodeURIComponent(SEL.gpu)}&days=${days}` : `/api/history?gpu=${encodeURIComponent(SEL.gpu)}&section=${SEL.section}&days=${days}` + (SEL.kind === "quote" ? "&key=" + encodeURIComponent(SEL.key) : "");
     try { CH[p.id] = {sig, data: await (await fetch(u)).json()}; } catch (e) { return; }
   }
   drawChart(p, el, CH[p.id].data);
@@ -240,12 +264,15 @@ function drawChart(p, el, data){
   el.innerHTML = '<div class="chart"><div class="leg"></div><div class="tip"></div></div>';
   const box = el.firstChild, W = box.clientWidth, H = box.clientHeight;
   if (W < 50 || H < 40 || !SEL) return;
-  const isIdx = SEL.kind === "index";
-  const main = isIdx ? data.series.find(s => s.key.endsWith("|mid")) : data.series.find(s => s.key === SEL.key);
+  const isIdx = SEL.kind === "index", isSpr = SEL.kind === "spread";
+  const fmt = isSpr ? (v => (v > 0 ? "+" : "") + v.toFixed(1) + "%") : (v => "$" + money(v));
+  const main = isIdx ? data.series.find(s => s.key.endsWith("|mid")) : isSpr ? data.series.find(s => s.key === `SPR|${SEL.company}|${SEL.gpu}`) : data.series.find(s => s.key === SEL.key);
   const lo = isIdx && data.series.find(s => s.key.endsWith("|lo")), hi = isIdx && data.series.find(s => s.key.endsWith("|hi"));
   const others = isIdx ? [] : data.series.filter(s => s !== main);
   const q = !isIdx && D.quotes.find(x => x.key === SEL.key);
-  box.querySelector(".leg").innerHTML = isIdx
+  box.querySelector(".leg").innerHTML = isSpr
+    ? `<span style="color:var(--amber)">━ ${esc(SEL.company)} spread vs live market · ${SEL.gpu === "ALL" ? "median across chips" : esc(SEL.gpu)}</span> <span style="color:#666">━ other companies · ┄ market parity</span>`
+    : isIdx
     ? `<span style="color:var(--amber)">━ ${esc(SEL.gpu)} ${SEL.section.toUpperCase()} INDEX</span> <span style="color:#666">▇ low-high range</span>`
     : `<span style="color:var(--amber)">━ ${esc(q ? q.company : "")} ${esc(SEL.gpu)} ${q ? (TERM[q.tier] || q.tier) + " " + (q.n ? q.n + "/node" : "/GPU") : ""}</span> <span style="color:#666">━ other ${SEL.section} quotes for this chip</span>`;
   const all = [main, lo, hi, ...others].filter(Boolean).flatMap(s => s.points);
@@ -253,12 +280,14 @@ function drawChart(p, el, data){
   const Lm = 52, R = 10, T = 22, B = 18, days = p.days || 30;
   const t1 = Date.now(), t0 = Math.max(t1 - days * 864e5, Math.min(...all.map(x => x[0])));
   let ylo = Math.min(...all.map(x => x[1])), yhi = Math.max(...all.map(x => x[1]));
-  if (yhi - ylo < 0.01) { ylo -= 0.5; yhi += 0.5; } const pad = (yhi - ylo) * 0.08; ylo = Math.max(0, ylo - pad); yhi += pad;
+  if (isSpr) { ylo = Math.min(ylo, 0); yhi = Math.max(yhi, 0); }
+  if (yhi - ylo < 0.01) { ylo -= 0.5; yhi += 0.5; } const pad = (yhi - ylo) * 0.08; ylo = isSpr ? ylo - pad : Math.max(0, ylo - pad); yhi += pad;
   const x = t => Lm + (Math.max(t, t0) - t0) / (t1 - t0 || 1) * (W - Lm - R), y = v => T + (1 - (v - ylo) / (yhi - ylo)) * (H - T - B);
   const path = pts => pts.length ? pts.map((pt, i) => (i ? "L" : "M") + x(pt[0]).toFixed(1) + " " + y(pt[1]).toFixed(1)).join("") + `L${x(t1).toFixed(1)} ${y(pts[pts.length - 1][1]).toFixed(1)}` : "";
   let g = "";
   for (let i = 0; i <= 4; i++) { const v = ylo + (yhi - ylo) * i / 4, yy = y(v).toFixed(1);
-    g += `<line x1="${Lm}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="#191919"/><text x="${Lm - 6}" y="${+yy + 3.5}" fill="#8a8a8a" font-size="10" text-anchor="end">${money(v)}</text>`; }
+    g += `<line x1="${Lm}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="#191919"/><text x="${Lm - 6}" y="${+yy + 3.5}" fill="#8a8a8a" font-size="10" text-anchor="end">${isSpr ? fmt(v) : money(v)}</text>`; }
+  if (isSpr) g += `<line x1="${Lm}" x2="${W - R}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" stroke="#666" stroke-dasharray="3 3"/>`;
   for (let i = 0; i <= 4; i++) { const t = t0 + (t1 - t0) * i / 4, d = new Date(t);
     const lab = days <= 1 ? d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : d.toLocaleDateString([], {month: "short", day: "numeric"});
     g += `<text x="${x(t)}" y="${H - 4}" fill="#8a8a8a" font-size="10" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${lab}</text>`; }
@@ -282,7 +311,7 @@ function drawChart(p, el, data){
     xd.setAttribute("cx", mx); xd.setAttribute("cy", y(pt[1])); xd.setAttribute("visibility", "visible");
     const l2 = at(lo, t), h2 = at(hi, t);
     tip.style.display = "block";
-    tip.innerHTML = `${new Date(t).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"})} &nbsp;<b>$${money(pt[1])}</b>` + (l2 && h2 ? ` <span class="d">range ${money(l2[1])}–${money(h2[1])}</span>` : "");
+    tip.innerHTML = `${new Date(t).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"})} &nbsp;<b>${fmt(pt[1])}</b>` + (l2 && h2 ? ` <span class="d">range ${money(l2[1])}–${money(h2[1])}</span>` : "");
     tip.style.left = Math.max(Lm, Math.min(mx + 12, W - tip.offsetWidth - 4)) + "px"; tip.style.top = Math.max(0, y(pt[1]) - 30) + "px";
   };
 }
@@ -292,6 +321,7 @@ const TYPES = {
   quotes_live:   {title: "LIVE · QUOTES",       desc: "every marketplace quote",         vendor: true, group: true, render: (p, el) => renderQuotes(p, el, "live")},
   index_listed:  {title: "LISTED · CHIP INDEX", desc: "cloud list-price index per chip", vendor: true, render: (p, el) => renderIndex(p, el, "listed")},
   quotes_listed: {title: "LISTED · QUOTES",     desc: "every published cloud price",     vendor: true, group: true, render: (p, el) => renderQuotes(p, el, "listed")},
+  spreads_co:    {title: "COMPANY SPREADS",     desc: "each cloud's premium to the market", vendor: true, company: true, render: renderCoSpreads},
   spreads:       {title: "SPREADS & TERMS",     desc: "list vs market, spot, 1Y/3Y",     vendor: true, render: renderSpreads},
   chart:         {title: "HISTORY",             desc: "chart of the selected row",       range: true, render: renderChart},
   sources:       {title: "SOURCES & LEGEND",    desc: "feed health, definitions",        render: renderSources},
@@ -303,9 +333,9 @@ function defaultLayout(){
     {type: "quotes_live",   x: .24, y: 0,   w: .26, h: .56},
     {type: "index_listed",  x: .5,  y: 0,   w: .24, h: .56},
     {type: "quotes_listed", x: .74, y: 0,   w: .26, h: .56},
-    {type: "chart",         x: 0,   y: .56, w: .5,  h: .44, days: 30},
-    {type: "spreads",       x: .5,  y: .56, w: .32, h: .44},
-    {type: "sources",       x: .82, y: .56, w: .18, h: .44},
+    {type: "chart",         x: 0,   y: .56, w: .4,  h: .44, days: 30},
+    {type: "spreads_co",    x: .4,  y: .56, w: .3,  h: .44},
+    {type: "spreads",       x: .7,  y: .56, w: .3,  h: .44},
   ].map((p, i) => Object.assign({id: "p" + i + t, z: i + 1, vendor: "", group: "chip"}, p));
 }
 let L = null;
@@ -331,10 +361,13 @@ function build(){
     const el = document.createElement("div"); el.className = "pn" + (SOLO ? " fill" : ""); el.dataset.id = p.id;
     let ctl = "";
     if (T.vendor) ctl += `<select class="vsel" title="Vendor filter for this panel">${VENDORS.map(v => `<option value="${v[0]}"${(p.vendor || "") === v[0] ? " selected" : ""}>${v[1]}</option>`).join("")}</select>`;
+    if (T.company) { const cos = [...new Set((D ? D.spreads : []).map(r => r.company))].sort();
+      if (p.company && !cos.includes(p.company)) cos.push(p.company);
+      ctl += `<select class="csel" title="Company"><option value="">ALL COS</option>${cos.map(c => `<option${p.company === c ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>`; }
     if (T.group) ctl += `<button class="gbtn" title="Group rows by chip or by company">${(p.group || "chip") === "chip" ? "BY CHIP" : "BY COMPANY"}</button>`;
     if (T.range) ctl += [1, 7, 30, 365, 3650].map(d => `<button class="rbtn${(p.days || 30) === d ? " on" : ""}" data-d="${d}">${{1: "1D", 7: "1W", 30: "1M", 365: "1Y", 3650: "ALL"}[d]}</button>`).join("");
     el.innerHTML = `<div class="pt"><span class="tt">${T.title}</span><span class="sp"></span>${ctl}`
-      + (SOLO ? "" : `<button class="x pop" title="Open in its own window">⧉</button><button class="x cls" title="Close panel">×</button>`) + `</div><div class="pb t-${p.type.split("_")[0]}"></div>`
+      + (SOLO ? "" : `<button class="x pop" title="Open in its own window">⧉</button><button class="x cls" title="Close panel">×</button>`) + `</div><div class="pb t-${p.type === "spreads_co" ? "spreads_co" : p.type.split("_")[0]}"></div>`
       + ["e", "w", "s", "se", "sw"].map(d => `<div class="rz ${d}" data-d="${d}"></div>`).join("");
     place(p, el); wsEl.appendChild(el);
     el.addEventListener("mousedown", () => raise(p, el), true);
@@ -343,6 +376,7 @@ function build(){
     const cls = el.querySelector(".cls"); if (cls) cls.onclick = () => { L = L.filter(x => x !== p); save(); el.remove(); frontmost(); };
     const pop = el.querySelector(".pop"); if (pop) pop.onclick = () => popOut(p);
     const vs = el.querySelector(".vsel"); if (vs) vs.onchange = () => { p.vendor = vs.value; save(); renderPanel(p); };
+    const cs = el.querySelector(".csel"); if (cs) cs.onchange = () => { p.company = cs.value; save(); renderPanel(p); };
     const gb = el.querySelector(".gbtn"); if (gb) gb.onclick = () => { p.group = (p.group || "chip") === "chip" ? "company" : "chip"; gb.textContent = p.group === "chip" ? "BY CHIP" : "BY COMPANY"; save(); renderPanel(p); };
     el.querySelectorAll(".rbtn").forEach(b => b.onclick = () => { p.days = +b.dataset.d; el.querySelectorAll(".rbtn").forEach(o => o.classList.toggle("on", o === b)); save(); renderPanel(p); });
     if (T.range) new ResizeObserver(() => { if (CH[p.id] && SEL) drawChart(p, el.querySelector(".pb"), CH[p.id].data); }).observe(el);
@@ -419,7 +453,7 @@ async function load(){
   try {
     D = await (await fetch("/api/data")).json();
     CHIP = Object.fromEntries(D.chips.map((c, i) => [c.name, Object.assign({}, c, {rank: i})]));
-    renderAll();
+    if (!load.done) { load.done = true; build(); } else renderAll();
   } catch (e) { $("health").textContent = "SERVER NOT RESPONDING"; }
 }
 

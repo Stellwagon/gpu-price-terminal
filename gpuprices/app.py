@@ -108,13 +108,51 @@ def chip_stats(items) -> dict:
     return out
 
 
+# --- company spreads: each listed cloud's on-demand price vs the live market index ---
+NEOCLOUDS = {"CoreWeave", "Nebius", "Lambda", "Runpod"}   # everything else listed = hyperscaler
+
+
+def spreads_from(prices: dict, stats: dict | None = None) -> dict:
+    """prices: row key -> price. Returns {(company, gpu): {...}} with gpu "ALL" for the
+    company's median premium across chips. Spread = company price / live index - 1, in %."""
+    if stats is None:
+        stats = chip_stats((parse_key(k), v, 0) for k, v in prices.items() if v is not None)
+    co: dict = {}
+    for k, v in prices.items():
+        if v is None:
+            continue
+        p = parse_key(k)
+        if p["section"] != "listed" or p["tier"] != "on_demand":
+            continue
+        co.setdefault((company(p["source"], p["provider"])[0], p["gpu"]), []).append(v)
+    out: dict = {}
+    for (name, gpu), vals in co.items():
+        price = statistics.median(vals)
+        mkt = (stats.get(("live", gpu)) or {}).get("mid")
+        peers = (stats.get(("listed", gpu)) or {}).get("mid")
+        out[(name, gpu)] = {"price": round(price, 4), "mkt": mkt,
+                            "spr": round((price / mkt - 1) * 100, 2) if mkt else None,
+                            "peers": round((price / peers - 1) * 100, 2) if peers else None}
+    by_co: dict = {}
+    for (name, gpu), v in out.items():
+        if v["spr"] is not None:
+            by_co.setdefault(name, []).append(v["spr"])
+    for name, sprs in by_co.items():
+        out[(name, "ALL")] = {"price": None, "mkt": None, "spr": round(statistics.median(sprs), 2),
+                              "peers": None, "nchips": len(sprs)}
+    return out
+
+
 def closes_for(rows) -> dict:
     prices = {row_key(r): r["usd_per_gpu_hr"] for r in rows}
     stats = chip_stats((parse_key(k), v, 0) for k, v in prices.items())
+    out = dict(prices)
     for (section, gpu), st in stats.items():
         for f in ("mid", "lo", "hi", "spot", "r1y", "r3y"):
-            prices[f"IDX|{section}|{gpu}|{f}"] = st[f]
-    return prices
+            out[f"IDX|{section}|{gpu}|{f}"] = st[f]
+    for (name, gpu), v in spreads_from(prices, stats).items():
+        out[f"SPR|{name}|{gpu}"] = v["spr"]
+    return out
 
 
 def local_day(ts: float) -> date:
@@ -127,18 +165,21 @@ def day_end_iso(d: date) -> str:
     return datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="seconds")
 
 
+CLOSES_VERSION = 2   # bump when closes_for() gains new keys: old days get recomputed
+
+
 def update_closes(st: Store) -> None:
     """Write a closing price for every finished day that doesn't have one yet."""
     first = st.first_time()
     if not first:
         return
     d, today = local_day(_ts(first)), local_day(time.time())
-    done = st.closed_days()
+    done = st.closed_days(CLOSES_VERSION)
     while d < today:
         if d.isoformat() not in done:
             rows = st.latest(before=day_end_iso(d))
             if rows:
-                st.save_closes(d.isoformat(), closes_for(rows))
+                st.save_closes(d.isoformat(), {**closes_for(rows), f"META|v{CLOSES_VERSION}": 1})
         d += timedelta(days=1)
 
 
@@ -163,7 +204,10 @@ class Closes:
         out = {}
         for f, d in ref.items():
             v = self.at(key, d)
-            out[f] = round((last / v - 1) * 100, 2) if (v and last is not None) else None
+            if key.startswith("SPR|"):   # spreads move in percentage points
+                out[f] = round(last - v, 2) if (v is not None and last is not None) else None
+            else:
+                out[f] = round((last / v - 1) * 100, 2) if (v and last is not None) else None
         return out
 
 
@@ -213,6 +257,12 @@ class Data:
                 continue
             index.append({"section": section, "gpu": gpu, **s,
                           **cl.changes(f"IDX|{section}|{gpu}|mid", s["mid"])})
+        spreads = []
+        for (name, gpu), v in spreads_from({q["key"]: q["price"] for q in quotes}, stats).items():
+            tick = next((q["ticker"] for q in quotes if q["company"] == name), "")
+            spreads.append({"company": name, "ticker": tick, "gpu": gpu, **v,
+                            "group": "NEOCLOUDS" if name in NEOCLOUDS else "HYPERSCALERS",
+                            **(cl.changes(f"SPR|{name}|{gpu}", v["spr"]) if v["spr"] is not None else {})})
         states = {s["source"]: s for s in st.all_states()}
         sources = []
         for src in all_sources():
@@ -223,9 +273,40 @@ class Data:
                 "last_ok": s["last_ok"] if s else None, "stale": bool(s and s["stale"]),
                 "fails": s["fail_count"] if s else 0, "error": s["last_error"] if s else None,
             })
-        return {"now": time.time(), "quotes": quotes, "index": index, "sources": sources,
+        return {"now": time.time(), "quotes": quotes, "index": index, "spreads": spreads, "sources": sources,
                 "chips": [{"name": c, "vendor": v, "gen": g} for c, v, g in CHIPS],
                 "unpriced": [{"name": c, "vendor": v, "why": w} for c, v, w in UNPRICED]}
+
+    def spread_history(self, gpu: str, days: int) -> dict:
+        """Every company's spread for one chip (or "ALL" = each company's median), over time."""
+        now = time.time()
+        st = self.store()
+        series: dict[str, list] = {}
+        if days > 7:
+            with self.lock:
+                update_closes(st)
+            cutoff = local_day(now - days * 86400).isoformat()
+            for r in st.closes("SPR|"):
+                if r["day"] >= cutoff and r["key"].endswith("|" + gpu):
+                    t = datetime.fromisoformat(r["day"] + "T23:59:00").timestamp()
+                    series.setdefault(r["key"], []).append([int(t * 1000), r["price"]])
+        else:
+            step = 600 if days <= 2 else HOUR
+            start = now - days * 86400
+            since = datetime.fromtimestamp(start, timezone.utc).isoformat(timespec="seconds")
+            b = bucketed(st.history(since, gpu=None if gpu == "ALL" else gpu), start, step, now)
+            n = len(next(iter(b.values()))) if b else 0
+            for i in range(n):
+                t = int((start + i * step) * 1000)
+                for (name, g), v in spreads_from({k: vals[i] for k, vals in b.items()}).items():
+                    if g == gpu and v["spr"] is not None:
+                        series.setdefault(f"SPR|{name}|{g}", []).append([t, v["spr"]])
+        cur = spreads_from({row_key(r): r["usd_per_gpu_hr"] for r in st.latest()})
+        for (name, g), v in cur.items():
+            if g == gpu and v["spr"] is not None:
+                series.setdefault(f"SPR|{name}|{g}", []).append([int(now * 1000), v["spr"]])
+        return {"gpu": gpu, "days": days, "series": [{"key": k, "label": k.split("|")[1], "points": p}
+                                                      for k, p in series.items()]}
 
     def history(self, gpu: str, section: str, days: int, key: str | None) -> dict:
         """key=None: the chip index (median with low-high band). Otherwise one row,
@@ -294,6 +375,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(UI_FILE.read_bytes(), "text/html; charset=utf-8")
             elif u.path == "/api/data":
                 self._send(DATA.snapshot(), "application/json")
+            elif u.path == "/api/spread_history":
+                q = parse_qs(u.query)
+                days = max(1, min(3650, int(q.get("days", ["30"])[0])))
+                self._send(json.dumps(DATA.spread_history(q["gpu"][0], days)).encode(), "application/json")
             elif u.path == "/api/history":
                 q = parse_qs(u.query)
                 days = max(1, min(3650, int(q.get("days", ["7"])[0])))

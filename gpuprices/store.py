@@ -65,8 +65,10 @@ class Store:
     def first_time(self) -> str | None:
         return self.db.execute("SELECT MIN(fetched_at) FROM quotes").fetchone()[0]
 
-    def closed_days(self) -> set:
-        return {r[0] for r in self.db.execute("SELECT DISTINCT day FROM closes")}
+    def closed_days(self, version: int = 1) -> set:
+        """Days already closed by this version of the close calculation (a new
+        version recomputes old days, e.g. when new kinds of closes are added)."""
+        return {r[0] for r in self.db.execute("SELECT day FROM closes WHERE key = ?", (f"META|v{version}",))}
 
     def save_closes(self, day: str, prices: dict) -> None:
         self.db.executemany("INSERT OR REPLACE INTO closes VALUES (?,?,?)",
